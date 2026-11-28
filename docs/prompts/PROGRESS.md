@@ -26,7 +26,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 16 | `cli-live` | Complete |
 | 17 | `cli-commissioning` | Complete |
 | 18 | `shared-cli` | Complete |
-| 18A | `cli-audit` | Planned |
+| 18A | `cli-audit` | Complete |
 | 19 | `arduino-primary` | Planned |
 | 20 | `arduino-example` | Planned |
 | 20A | `arduino-audit` | Planned |
@@ -1795,3 +1795,18 @@ Two read-only reviewers examined originals 15–18, their implementation range `
 After rebuilding Release, CTest passed **31/31**. Both human transcript commands and the dispatcher replay from phase a passed, including **40 addressed and 16 isolated** human/machine pairs. The four lost-ACK and send-only challenges passed. Offline Python passed 40/40, snapshot verification passed 30/30, and the probe self-test and version check passed. The build log, CTest report and transcripts are under `C:/esp/build/sen059x-loop/18Ac-002203/`. Run `python -B C:/esp/build/sen059x-loop/18Ac-002203/controls.py` for the delayed, queued and swapped-word checks, and `python -B C:/esp/build/sen059x-loop/18Ac-002203/writes/challenge.py` for the per-SKU write evidence.
 
 Phase d owns final acceptance on the wrapper commit and the `cli-audit` handoff. Switch and UART output effects, baud-change acknowledgement rate and power-cycle persistence still require physical observations for each SKU.
+
+### 18A — Console audit acceptance
+
+Checkpoint 18A is complete for originals 15–18. The audit covered `cd07862..9568193` and the final checks ran on `82f9c84423367e2ddeed13a4b9bd7a1913b7630e`. The wrapper verified that commit on `origin/main` and CI passed on the same SHA. Phase c records all six review assignments. The one confirmed defect made a cancelled watch report another caller's pending recovery. The correction in `HumanJobs.cpp` checks the scheduler ticket for both the control reply and the retained terminal. Two read-only reviewers checked the corrected paths and original acceptance assertions in phase d and found no further issues. [Corrective commit](https://github.com/janhavelka/SEN059x/commit/82f9c84423367e2ddeed13a4b9bd7a1913b7630e) · [CI receipt](https://github.com/janhavelka/SEN059x/actions/runs/46201761072)
+
+| Original | Final result on the scripted owner |
+| --- | --- |
+| 15 · Human console | Help and dispatch used the same registry. Passive commands and self-test sent zero frames. An oversized line left counters unchanged and the next clean command succeeded. |
+| 16 · Live reads | All twelve typed reads passed on each SKU. Block reads preserved word order and typed caches. During a delayed temperature read, a stale cancel preserved the cached 29.5 °C and the pending read completed at 30.0 °C. |
+| 17 · Commissioning | All eight addressed writes and eight isolated sends passed per SKU. Preview and refusal sent zero frames. A lost threshold ACK kept the previous 100 mm observation and timestamp, with trust cleared. After an isolated send, a separate addressed read verified 750 mm while the original send stayed unverified. |
+| 18 · Machine protocol | Replay matched 40 addressed and 16 isolated human/machine pairs against the operation fixtures. Queued cancellation sent zero frames. During FC06 or FC03 readback, a stalled sink and reattachment preserved one original `ABORTED`/`Cancelled` terminal and a separate `OK` cancel reply. Between watch reads, only the watch's own unsettled ticket required cleanup. |
+
+On Windows, CMake 4.0.1 and GCC 15.1.0 rebuilt Release with `cmake --build .pio/sen059x-native --config Release --clean-first --parallel 8`. The CTest and three transcript commands in phase a passed (31/31 native tests). Both per-SKU write challenges and the delayed and queued cancel checks passed. The swapped threshold word failed the frame comparison as expected. Offline Python passed 40/40, all 30 reference snapshots verified, and the probe self-test, version and promptset checks passed. Captures and the two challenge scripts are in `C:/esp/build/sen059x-loop/18Ad-003703/`.
+
+Prompt 19 can consume `shared-cli` and `cli-audit`. Switch and UART output effects, baud-change acknowledgement rate and power-cycle persistence remain unobserved on SEN0591 and SEN0592.
