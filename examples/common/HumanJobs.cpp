@@ -139,10 +139,14 @@ Status HumanConsole::submitStep(Job& job, std::uint64_t now, const Configuration
   return {Err::INVALID_CONFIG, 0, "Write requires a commissioning plan"};
 }
 
+bool HumanConsole::Job::needsSettlement(const OwnerActivity& bus) const {
+  return bus.phase == OwnerPhase::Recovery && bus.request &&
+         (bus.request->schedulerTicket == ticket ||
+          bus.request->schedulerTicket == lastTransferTicket);
+}
+
 void HumanConsole::finishJob(Status status, std::uint64_t now) {
-  const auto bus = owner_.activity();
-  active_->settlementRequired = bus.phase == OwnerPhase::Recovery && bus.request &&
-                                bus.request->schedulerTicket == active_->lastTransferTicket;
+  active_->settlementRequired = active_->needsSettlement(owner_.activity());
   active_->outcome = status;
   active_->endedUs = now;
   if (active_->mode == JobMode::Write) {
@@ -317,7 +321,7 @@ void HumanConsole::cancelJob(std::optional<std::uint64_t> id) {
     const bool onWire = before.phase == OwnerPhase::Active && before.request &&
                         before.request->schedulerTicket == active_->ticket;
     json_.value("stage", !active_->ticket ? "between-reads" : onWire ? "active" : "queued");
-    json_.flag("settlementRequired", owner_.activity().phase == OwnerPhase::Recovery);
+    json_.flag("settlementRequired", active_->needsSettlement(owner_.activity()));
   }
   append("[I] Cancellation requested for operation ");
   number(active_->id);

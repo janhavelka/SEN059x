@@ -132,6 +132,7 @@ class HumanConsole {
     std::uint64_t endedUs = 0;
     bool settlementRequired = false;
     bool stopAfterStep = false;
+    bool needsSettlement(const OwnerActivity& bus) const;
   };
   void jobData(const Job& job, bool terminal);
   void terminalRecord(const Job& job);

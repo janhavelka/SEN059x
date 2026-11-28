@@ -457,6 +457,7 @@ void cancellation() {
 void cancelAfterWatchTimeout() {
   for (const bool recover : {false, true}) {
     Live t;
+    t.command("@1 session monitor");
     const auto child = t.start("watch temperature 2 1000", CASES[2].tx());
     const auto id = std::to_string(child.operationId);
     t.expire(child);
@@ -469,7 +470,8 @@ void cancelAfterWatchTimeout() {
     const auto status = t.command("status");
     expect(status, recover ? "Owner idle" : "Owner recovery");
     expect(status, "Operation " + id + " waiting, next read deadline");
-    t.command("stop " + id);
+    const auto control = t.command("@2 stop " + id);
+    expect(control, recover ? "\"settlementRequired\":false" : "\"settlementRequired\":true");
     const auto terminal = t.command("result " + id);
     expect(terminal, "ABORTED");
     expect(terminal, recover ? "transfers 1, transfer cleanup complete"
@@ -482,6 +484,7 @@ void cancelAfterWatchTimeout() {
 
 void cancelDuringPeerRecovery() {
   Live t;
+  t.command("@1 session monitor");
   const auto child = t.start("watch temperature 2 1000", CASES[2].tx());
   t.reply(CASES[2].rx());
   // Another caller can use the same operation ID and binding. Only its ticket is unique.
@@ -495,7 +498,9 @@ void cancelDuringPeerRecovery() {
   t.turn();
   ScheduledResult result;
   CHECK(t.owner.take(peer, result) && result.status.code == Err::TIMEOUT && !t.owner.settled());
-  t.command("stop");
+  const auto control = t.command("@2 stop");
+  expect(control, "\"stage\":\"between-reads\"");
+  expect(control, "\"settlementRequired\":false");
   expect(t.command("result"), "transfers 1, transfer cleanup complete");
   CHECK(t.port.writes.size() == 2);
 }
