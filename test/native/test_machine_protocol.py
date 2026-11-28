@@ -415,8 +415,8 @@ def reattachment(executable):
     assert records(script.output[late])[0]["code"] != "OK"
 
 
-def stalled_write(executable, *, acknowledged):
-    script = Script(executable, True, "SEN0591")
+def stalled_write(executable, model, *, acknowledged):
+    script = Script(executable, True, model)
     script.command("config read threshold")
     script.reply(read_reply(1, 100))
     script.command("maintenance on isolated")
@@ -424,14 +424,18 @@ def stalled_write(executable, *, acknowledged):
     start = script.command("config set threshold 750 confirm")
     if acknowledged:
         script.reply(request(1, 6, 0x206, 750))
+    script.step(">@5 cancel 2")  # Reuses the write ID while its admission is still buffered.
     script.step(">@1 session bench_B")
     script.step(">@2 cancel 2")
     script.step("tick 10000")
     resumed = script.step("limit 1")
+    duplicate = script.step(">@2 read realtime")  # Reuses the cancel ID in the new session.
     lookup = script.step(">@3 result 2")
     settings = script.step(">@4 settings")
-    script.run()
+    stats = script.step(">@5 stats")
+    script.run(transcript=True)
     assert all(not output for output in script.output[start:resumed])
+    assert not script.output[duplicate]
     baseline = (115200, request(1, 3, 0x206, 1))
     expected = [baseline, (115200, request(1, 6, 0x206, 750))]
     if acknowledged:
@@ -440,8 +444,11 @@ def stalled_write(executable, *, acknowledged):
     accepted, attached, cancelled, terminal = records(script.output[resumed])
     assert [r["cmd"] for r in (accepted, attached, cancelled, terminal)] == [
         "config set", "session", "cancel", "config set"]
+    assert (accepted["boot"], accepted["session"], accepted["req"], accepted["op"]) == (
+        script.answer(1)["boot"], NONCE, script.ids[start], 2)
     assert accepted["phase"] == "accepted" and attached["data"]["activeOp"] == accepted["op"]
     assert (cancelled["req"], cancelled["session"], cancelled["code"]) == (2, "bench_B", "OK")
+    assert cancelled["data"]["targetOp"] == accepted["op"]
     assert cancelled["data"]["stage"] == "active" and cancelled["data"]["settlementRequired"]
     assert terminal["code"] == "ABORTED" and terminal["data"]["disposition"] == "Cancelled"
     for key in ("boot", "session", "req", "op", "cmd"):
@@ -451,6 +458,8 @@ def stalled_write(executable, *, acknowledged):
     assert data["effectUncertain"] and not data["verified"] and data["transfers"] == len(expected) - 1
     assert data["settlementRequired"] and data["cleanupCode"] == "BUS_BUSY"
     assert records(script.output[lookup])[0]["data"]["result"] == terminal
+    counters, = records(script.output[stats])
+    assert counters["data"]["protocolErrors"] == 2 and counters["data"]["physicalAttempts"] == len(expected)
     cached = records(script.output[settings])[0]["data"]["settings"]
     threshold, = (entry for entry in cached if entry["key"] == "threshold")
     assert threshold["raw"] == 100 and threshold["desired"] == 750 and not threshold["trusted"]
@@ -476,8 +485,8 @@ def escaped_readback_failure(executable):
     assert nested["data"]["result"] == terminal
 
 
-def jobs(executable, machine, transcript):
-    script = Script(executable, machine, "SEN0591")
+def jobs(executable, model, machine, transcript):
+    script = Script(executable, machine, model)
     raw = script.command("readregs 0x0100 3")
     block = script.reply(read_reply(1, 754, 751, 300))
     script.command("readregs 0x0100 3")
@@ -522,12 +531,12 @@ def replay(args):
     aliases_and_settings(args.fixture, rows)
     grant_ownership(args.fixture)
     reattachment(args.fixture)
-    for acknowledged in (False, True):
-        stalled_write(args.fixture, acknowledged=acknowledged)
     escaped_readback_failure(args.fixture)
-    for machine in (False, True):
-        jobs(args.fixture, machine, True)
     for model in ("SEN0591", "SEN0592"):
+        for acknowledged in (False, True):
+            stalled_write(args.fixture, model, acknowledged=acknowledged)
+        for machine in (False, True):
+            jobs(args.fixture, model, machine, model == "SEN0591")
         for row in rows:
             scopes = (False, True) if row["function"] == "FC06" else (False,)
             for vendor in scopes:

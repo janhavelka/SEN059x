@@ -159,6 +159,52 @@ void matrix(const std::string& model) {
   CHECK(t.port.writes.size() == 33 && t.owner.physicalAttempts() == 33);
 }
 
+void oversizedLineAndDelayedRead(const std::string& model) {
+  Live t(model);
+  const auto& realtime = CASES[1];
+  const auto previous = t.start(realtime.command, realtime.tx());
+  t.reply(realtime.rx());
+  const auto previousResult = t.command("result " + std::to_string(previous.operationId));
+  const auto previousStats = t.command("stats");
+
+  // The first 192 bytes and the suffix after the overflowing space are both live commands.
+  std::string line = "read temperature";
+  line.resize(192, ' ');
+  const auto rejected = t.command(line + " read echo");
+  expect(rejected, "[E] Invalid or oversized input line");
+  CHECK(!contains(rejected, "Accepted operation"));
+  CHECK(t.command("stats") == previousStats && t.port.writes.size() == 1);
+
+  const auto pending = t.start(realtime.command, realtime.tx());
+  const auto id = std::to_string(pending.operationId);
+  t.port.time += 100000;
+  expect(t.command("job status"), "Operation " + id + " running");
+  const auto during = t.command("latest realtime");
+  expect(during, "751 mm");
+  expect(during, "sample generation 1, observed 3 ms, age 100 ms");
+  CHECK(t.command("result") == previousResult);
+  const auto busyStats = t.command("stats");
+  expect(busyStats, "successCount 1\n");
+  expect(busyStats, "physicalAttempts 2\n");
+  const auto active = t.owner.activity().request;
+  CHECK(t.port.writes.size() == 2 && active && active->operationId == pending.operationId);
+
+  const auto done = t.reply(CASES[0].rx());  // The second real-time measurement returns 754 mm.
+  expect(done, "Operation " + id + " OK");
+  expect(done, "elapsed 103 ms, transfers 1");
+  expect(done, "754 mm");
+  const auto retained = t.command("result " + id);
+  expect(retained, "Operation " + id + " OK");
+  expect(retained, "754 mm");
+  expect(retained, "sample generation 2, observed 106 ms");
+  const auto finalStats = t.command("stats");
+  expect(finalStats, "successCount 2\n");
+  expect(finalStats, "failCount 0\n");
+  expect(finalStats, "retryCount 0\n");
+  expect(finalStats, "physicalAttempts 2\n");
+  CHECK(t.port.writes.size() == 2);
+}
+
 void maintenanceControls(const std::string& model) {
   Live t(model);
   const auto& address = CASES[4];
@@ -245,8 +291,8 @@ void diagnoseAndRecover() {
   expect(t.reply(CASES[2].rx()), "30.0");
 }
 
-void rawReads() {
-  Live t("SEN0592");
+void rawReads(const std::string& model) {
+  Live t(model);
   for (const auto* bad :
        {"readregs 0x0100 0", "readregs 0x0100 126", "readregs 0x0101 3", "readregs 0xffff 2",
         "readregs 0x0100 0x3", "readregs 65536 1", "useaddr 255", "readregs 0x0100 3 255",
@@ -550,13 +596,14 @@ void stalledOutput() {
 
 int main(int argc, char** argv) {
   transcript = argc == 2 && std::string_view(argv[1]) == "--transcript";
-  matrix("SEN0591");
-  matrix("SEN0592");
-  maintenanceControls("SEN0591");
-  maintenanceControls("SEN0592");
+  for (const std::string model : {"SEN0591", "SEN0592"}) {
+    matrix(model);
+    oversizedLineAndDelayedRead(model);
+    maintenanceControls(model);
+    rawReads(model);
+  }
   typedFailures();
   diagnoseAndRecover();
-  rawReads();
   watchFailures();
   watchBounds();
   cancellation();
