@@ -27,7 +27,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 17 | `cli-commissioning` | Complete |
 | 18 | `shared-cli` | Complete |
 | 18A | `cli-audit` | Complete |
-| 19 | `arduino-primary` | Planned |
+| 19 | `arduino-primary` | In progress |
 | 20 | `arduino-example` | Planned |
 | 20A | `arduino-audit` | Planned |
 | 21 | `idf-port` | Planned |
@@ -1810,3 +1810,34 @@ Checkpoint 18A is complete for originals 15–18. The audit covered `cd07862..95
 On Windows, CMake 4.0.1 and GCC 15.1.0 rebuilt Release with `cmake --build .pio/sen059x-native --config Release --clean-first --parallel 8`. The CTest and three transcript commands in phase a passed (31/31 native tests). Both per-SKU write challenges and the delayed and queued cancel checks passed. The swapped threshold word failed the frame comparison as expected. Offline Python passed 40/40, all 30 reference snapshots verified, and the probe self-test, version and promptset checks passed. Captures and the two challenge scripts are in `C:/esp/build/sen059x-loop/18Ad-003703/`.
 
 Prompt 19 can consume `shared-cli` and `cli-audit`. Switch and UART output effects, baud-change acknowledgement rate and power-cycle persistence remain unobserved on SEN0591 and SEN0592.
+
+### 19 — Arduino primary port baseline, phase a
+
+The clean starting and baseline-tested revision was `9a83fc3d7c2883063f283d6f5271dc1e6ddc7ecb`. The wrapper verified `main` at that revision on `origin/main` at 00:39:42 on November 29. Prompt 18 supplied `shared-cli`. Checkpoint 18A tested its cancellation correction at `82f9c84`, and the diff from there to the starting revision contains only this ledger. Dispatch CI passed at the starting revision. Its Arduino job builds the root read-only probe. [Prompt 19](19-arduino-port.md) · [CI receipt](https://github.com/janhavelka/SEN059x/actions/runs/46202665526) · [Workflow](../../.github/workflows/ci.yml)
+
+The Release build was current, all 31 CTest cases passed, and the scripted console replay matched 40 addressed and 16 isolated human/machine pairs across SEN0591 and SEN0592. The initial machine session reported an unselected model, address 1 and 115200 8N1. Reproduce from the repository root with the commands below. The captures are in `C:/esp/build/sen059x-loop/19a-005204/{build.log,ctest.log,parity.txt}`.
+
+```sh
+cmake --build .pio/sen059x-native --config Release --parallel 8
+ctest --test-dir .pio/sen059x-native -C Release --output-on-failure --no-tests=error
+python -B test/native/test_machine_protocol.py .pio/sen059x-native/machine_parity.exe .pio/sen059x-native/human_terminal.exe --transcript
+```
+
+**Build and pin assessment.** The root configuration imports the nested probe environment. Both compile the same `Serial2` sketch with RX16/TX17/DE4. It reads FC03 register `0x0101` after a 1200 ms startup delay. The environment pins official Espressif32 8.0.0 and leaves the Arduino subpackages to the resolver. The sketch checks that the pin macros exist. The active console pins and duplicate assignments still need validation in the new CLI. The full Arduino example directory is absent. [Root configuration](../../platformio.ini) · [Nested environment](../../examples/platformio-esp32/platformio.ini) · [Probe](../../examples/platformio-esp32/src/main.cpp)
+
+One read-only assignment traced the primary pins and real caller in SHZK-PT at `59d76c5`. Its S3 build pins Core 6.2.0, Arduino package `4.30312.261024`, S3 libraries `3.3.12` and esptool `2.50400.0`. Its caller passes the serial instance to `makeArduinoStreamOps` and restores the receive-error callback after UART reinitialization. On this host, `scripts\pio.cmd --version` reports 6.1.19 and `C:\pio\penv\Scripts\pio.exe --version` reports 6.2.0. The three matching `.piopm` manifests are under `C:/pio/shzk-p03pkg/`. The S3 libraries' `versions.txt` identifies IDF v5.5.5 (`b774170ff46`). These are read-only inputs for an isolated primary build. Package resolution and linking for all three entries remain to be demonstrated. [Primary profile](VERSIONS.md) · [Peer caller](https://github.com/janhavelka/SHZK-PT/blob/59d76c502a90bef8038ced2b72a2d50df98184e9/examples/01_basic_bringup_cli/main.cpp#L757)
+
+**UART assessment.** A second read-only assignment traced the port contract through `Exchange::service`, `Scheduler::recover` and the pinned SDK. Arduino's `HardwareSerial::write` returns the requested size, and `uartFlushTxOnly` spins until idle. IDF v5.5.5 takes the TX mutex with `portMAX_DELAY` inside `uart_tx_chars`. With exclusive TX ownership, the S3 HAL can sample FIFO space once, write at most eight bytes and poll `uart_ll_is_tx_idle` once per service call. That predicate checks both FIFO count and transmitter state. Preserve RX and overrun indications across drain. The shared parser requires device-origin evidence for addressed replies and qualified frame closure for FC06. Foreground delivery timestamps alone establish neither. Recovery of a retired full request needs stronger frame evidence or confirmed physical isolation. [UART contract](../../examples/common/Exchange.h) · [Reply validation and DE release](../../examples/common/Exchange.cpp) · [Recovery](../../examples/common/Scheduler.cpp)
+
+**Implementation and acceptance plan**
+
+- Compose `Serial` at 115200, `Serial2`, one scheduler and the shared human/machine dispatcher in `examples/01_basic_bringup_cli/`. Retain an input byte when `feed` declines it. Pump `HumanConsole::service` against a monotonic microsecond clock throughout startup and stalled TX. Start in receive, require explicit SKU selection and gate sensor work for the documented 1000 ms from known power availability. For an independently powered unit, document how the operator establishes power availability before starting that interval. Test startup, attachment and passive queries with zero sensor transfers. [Console service](../../examples/common/HumanConsole.cpp) · [Hardware ratings and wiring](../reference/hardware.md)
+- Check all eight host rates (4800, 9600, 14400, 19200, 38400, 57600, 76800 and 115200). Use the same application composition as `setup()` and `loop()` to replay a live handler on both SKUs. For `read realtime`, the published address-1 request is `01 03 01 01 00 01 D4 36` and a qualified `01 03 02 02 EF F8 A8` yields 751 mm. Inject short TX, overflow, ambiguous echo, and FIFO acceptance followed by pending and failed drain. Check passive responsiveness, deadline expiry, DE held until confirmed idle, and zero new TX while settlement is pending. Document which timing and echo evidence the board adapter can supply. [Manufacturer frames](../reference/protocol/modbus_vectors.csv) · [Owner contract](../../examples/common/Scheduler.h)
+- Check a legal GPIO override reaches the compiled adapter. Reject overlap with the active console before touching the RS485 outputs (S3 variant UART0 TX43/RX44, or USB D−19/D+20 when using USB CDC). Document tied DE and /RE, high for transmit and low for receive, the 3.3 V logic interface, common ground and A/B wiring. The SEN0591 supply range is 3.3–12 V and the SEN0592 range is 3.3–24 V. Physical direction timing, local echo and sensor behavior remain unobserved on each SKU. [Wiring guide](../reference/hardware.md)
+- Under Core 6.2.0 and the exact primary package pins, run the three commands below and capture `pio pkg list` for each project/environment with its ELF and BIN paths. Phase c assigns pin/build coverage, tests and scope to one reviewer, and correctness, edge cases and simplicity to the other, including an independent failed-drain injection. [Arduino build recipe](VERIFICATION.md#arduino-esp32-s3)
+
+```sh
+pio run -e esp32-s3-devkitc-1
+pio run --project-dir examples/platformio-esp32 -e esp32-s3-devkitc-1
+pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-esp32s3
+```
