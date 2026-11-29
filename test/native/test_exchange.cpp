@@ -65,6 +65,7 @@ struct Port : ExchangePort {
   std::uint64_t directionReleaseUs = 0;
   std::uint64_t readDurationUs = 0;
   bool transmitting = false;
+  bool allowForegroundClosure = true;
   bool drained = false;
   Status drainStatus;
   std::size_t writeLimit = 8;
@@ -95,6 +96,7 @@ struct Port : ExchangePort {
     CHECK(!transmitting);
     ++reads;
     RxBatch out{};
+    out.allowForegroundClosure = allowForegroundClosure;
     if (pending) {
       out.total = pending->bytes.size();
       out.copied = std::min(out.total, capacity);
@@ -302,6 +304,40 @@ void checkQueuedBatches() {
   CHECK(f.exchange.done() && f.exchange.result().status && f.exchange.result().completedUs == at);
   CHECK(f.health.healthSnapshot().totalSuccess == 1 && f.sample().usable.measurement.value == 751);
   f.terminal();
+}
+
+void checkBusyReceiver(bool vendor) {
+  Fixture f;
+  f.port.allowForegroundClosure = false;
+  f.request.deadlineUs += 10000;
+  if (vendor) {
+    f.request.context = {
+        DeviceModel::SEN0591,          255, FunctionCode::WriteSingleRegister, 0x0200, 5,
+        AddressPolicy::DFRobotIsolated};
+    f.request.publishMeasurement = false;
+    f.request.scope = WriteScope::VendorSendOnly;
+    f.send({255, 6, 2, 0, 0, 5, 0x5D, 0xAF});
+  } else {
+    f.send(REALTIME_REQUEST);
+  }
+  f.drain(FAST.drain);
+  if (!vendor) {
+    f.deliver(FAST.lastBatch, {REALTIME_REPLY});
+  }
+  // The foreground timer expired while a trailing byte was still in the RX shifter.
+  f.poll(FAST.close);
+  CHECK(!f.exchange.done() && f.sample().raw.freshness == Freshness::NeverSampled);
+  f.deliver(FAST.close + 1, {{0x5A}});
+  CHECK(!f.exchange.done());
+  Delivery closed{};
+  closed.wireClosed = true;
+  f.deliver(FAST.close + 1751, closed);
+  const auto& r = f.exchange.result();
+  CHECK(f.exchange.done() && r.status.ok() == vendor);
+  CHECK(r.rxTotal == (vendor ? 1u : 8u) && f.sample().raw.freshness == Freshness::NeverSampled);
+  if (vendor) {
+    CHECK(r.vendorRx[0] == 0x5A);
+  }
 }
 
 void checkTxFailures() {
@@ -615,6 +651,8 @@ int main() {
   checkExtraBytes(16, REALTIME_REPLY);
   checkProcessed();
   checkPollAcrossClosure();
+  checkBusyReceiver(false);
+  checkBusyReceiver(true);
   checkQueuedBatches();
   checkTxFailures();
   checkDeadline(FAST.deadline);

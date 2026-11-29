@@ -189,6 +189,7 @@ RxBatch ArduinoBus::read(std::uint8_t* dst, std::size_t capacity) {
   batch.total = std::min(fifoCount_, bytes.size());
   batch.copied = std::min(capacity, batch.total);
   batch.origin = deviceOrigin_ ? AckOrigin::Device : AckOrigin::Unknown;
+  batch.allowForegroundClosure = false;
   batch.wireFrameClosed = quiet_;
   batch.wireFrameStarted = frameStarted_ && batch.total;
   if (gapError_) {

@@ -25,6 +25,9 @@ struct RxBatch {
   // Driver observed an RTU frame boundary before the first byte in this batch. Together
   // with wireFrameClosed this identifies one whole frame for retired-request recovery.
   bool wireFrameStarted = false;
+  // A port that monitors the receiver can require its own t3.5 observation even if no
+  // complete byte has reached the FIFO since the last foreground read.
+  bool allowForegroundClosure = true;
 };
 
 // The application supplies one exclusively owned 8N1 UART, its direction pin and its clock.

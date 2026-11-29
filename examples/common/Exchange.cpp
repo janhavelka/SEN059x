@@ -183,6 +183,9 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
   }
   result_.overflow |= batch.overflow;
   result_.uartStatus = batch.uartStatus;
+  const bool quietAfterDelivery = !batch.total && !batch.copied &&
+                                  (batch.allowForegroundClosure || batch.wireFrameClosed) &&
+                                  readStart - result_.lastDeliveryUs >= closureUs_;
   if (vendor) {
     // All RX is incidental to the local send. Retain its prefix and count and wait for
     // a full quiet interval after release of DE or the most recent delivery.
@@ -194,7 +197,7 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
       finish(DEADLINE, now);
     } else if (batch.total || batch.copied) {
       return now;
-    } else if (readStart - result_.lastDeliveryUs >= closureUs_) {
+    } else if (quietAfterDelivery) {
       finish(Ok(), now);
     }
     return nextWake(now);
@@ -216,9 +219,7 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
     finish(batch.uartStatus.ok() ? frameError : batch.uartStatus, now, attributable);
   } else if (now >= result_.request.deadlineUs) {
     finish(DEADLINE, now);
-  } else if (result_.rxTotal && !ignoredFrame_ &&
-             (result_.wireFrameClosed ||
-              (!batch.total && readStart - result_.lastDeliveryUs >= closureUs_))) {
+  } else if (result_.rxTotal && !ignoredFrame_ && (result_.wireFrameClosed || quietAfterDelivery)) {
     // With foreground timing alone, the empty queue check must start at or after t3.5.
     parse(now);
   }
