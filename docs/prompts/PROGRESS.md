@@ -1952,3 +1952,24 @@ python -X utf8 -B test/native/test_arduino_parity.py .pio/sen059x-native/machine
 All 33 CTest cases, both Arduino read-only probe builds, 40 offline Python tests, 30 original snapshots, promptset validation, probe self-test, generated version and Doxygen passed. The walkthrough contains all 28 matrix commands. Logs are `native-build.txt`, `ctest.txt`, `arduino-parity.txt`, `probes.txt`, `check-*.txt`, `walkthrough.txt` and `doxygen.txt`. The local package run in `package.txt` stopped at the managed Core's SPDX download, so the packaged IDF consumer was not rebuilt in this run. CI on the phase-b commit is pending the wrapper push.
 
 Phase c owns parallel independent review, a swapped-Core challenge, a rejected-baud challenge and the six review dispositions. For each of SEN0591 and SEN0592, bench observations remain open for raw block response, DE timing, echo, output-mode effects, baud-change ACK rate and power-cycle persistence.
+
+### 20 — Arduino peer parity review, phase c
+
+Two fresh parallel reviewers examined the seven-file change from `20a9a4712d864dfd5db122306a51fcf318cdb329` through `a6993a334d2ec67d6dc68c0d2334a0bfdc58b31d`. The wrapper verified the latter on `origin/main` at 00:23:29 on November 30. Both CI jobs passed on that SHA, including package contents, the packaged IDF 5.5.5 consumer and the primary Arduino builds. [CI run 46323067150](https://github.com/janhavelka/SEN059x/actions/runs/46323067150)
+
+| Assignment | Independent review and lead verification |
+| --- | --- |
+| Requirements coverage | Both named environments linked the same board entry, adapter, scheduler and console. The FieldCore release locator and Core pin matched its build profile and workflow at `eccdbdcc`. Both swapped Core invocations failed the lane version check before configuration (exit 1). Both correctly paired invocations passed (exit 0). |
+| Tests | Each of the two host-injected framework identities and each SKU passed 12 read, eight addressed-write and eight send-only human/machine pairs. The replay checked exact traffic, addressed readback and zero TX for previews and cached queries. |
+| Scope | The diff covers the peer profile, shared example build settings, walkthrough, native fixtures and ledger. The walkthrough includes all 28 operation commands, monitor selection and extended-address restoration. |
+| Correctness | Through the production Arduino application and adapter, a simulated UART rejected supported 19200 baud. Both renderers preserved `IO detail -311` on each SKU. A passive query returned address 17 and selected/applied 9600 baud. The simulated UART remained at 9600 with DE low and zero bytes transmitted. Removing the fault allowed the same request to succeed. |
+| Edge cases | The raw block accepted 11-byte data and five-byte exceptions, and rejected short and overlong replies. The typed sample retained its value and observation time. The lost-ACK case kept the former setting historical and reported the effect as uncertain. |
+| Code simplicity | The host fixture drives the firmware's existing `ArduinoApplication::begin/service` and shared dispatcher. Only the peripherals, clock and build identity are injected for replay. The baud challenge also compiled the actual `ArduinoBus.cpp` against simulated UART registers. |
+
+**Reproduction.** From the repository root, use the following paths under `C:/esp/build/sen059x-loop/`. The lead reproduced both negative cases and found no driver or cross-layer defect. This review changes only the ledger.
+
+- Run `python -X utf8 -B C:/esp/build/sen059x-loop/20c-profile/swap.py` and `& C:/esp/build/sen059x-loop/20c-baud/check.ps1`. Lead captures are `20c-003703/swap.txt` and `baud.txt` in the same directory.
+- With `UV_OFFLINE=1` and `UV_LINK_MODE=copy`, run `python -X utf8 -B C:/esp/build/sen059x-loop/20c-003703/build.py primary` and repeat with `peer`. Both isolated builds and package listings passed on the clean reviewed SHA. Run `C:/pio/penv/Scripts/python.exe -B C:/esp/build/sen059x-loop/20c-003703/check-elf.py` to check the linked entry points and read the identity from each ELF. Both reported `a6993a3`, clean, ESP32-S3 and IDF 5.5.5. Primary resolved Core 6.2.0 / platform 8.0.0 / Arduino 3.3.12, peer resolved 6.1.19 / 55.3.311 / 3.3.11. Each lane's `build/<environment>/firmware.{elf,bin}`, `packages.txt`, disassembly and `elf-identity.txt` are under `20c-003703/{primary,peer}/`. The four hashes are in `20c-003703/sha256.txt`.
+- The phase-b native build, CTest and application transcript commands passed on the reviewed SHA (33/33 CTest cases). Logs are `20c-003703/native-build.txt`, `ctest.txt` and `arduino-parity.txt`. All 40 offline Python tests, 30 snapshot hashes, probe self-test, version and promptset checks passed.
+
+Phase d will record final acceptance. Raw block response, physical DE timing, echo, output-mode effects, baud-change ACK rate and power-cycle persistence remain open on each of SEN0591 and SEN0592.
