@@ -2,6 +2,7 @@
 #include <limits>
 #include <sstream>
 
+#include "ArduinoApplication.h"
 #include "HumanConsoleFixture.h"
 
 namespace {
@@ -10,6 +11,20 @@ using namespace console_test;
 // The script controls only peripheral bytes, the clock and sink capacity. The console under
 // test receives every command via feed() and advances its actual scheduler via service().
 struct RecordingPort : scheduler_test::Port {
+  bool expectBlockRead = false;
+
+  SEN059x::Status begin() { return configure8N1(115200); }
+  void observeRx() {}
+  bool recoveryReady() const override { return frameClosed && !pending.empty(); }
+
+  SEN059x::example::RxBatch read(std::uint8_t* dst, std::size_t capacity) override {
+    if (expectBlockRead && !pending.empty()) {
+      CHECK(capacity == 11);
+      expectBlockRead = false;
+    }
+    return Port::read(dst, capacity);
+  }
+
   std::size_t write(const std::uint8_t* src, std::size_t length) override {
     const auto accepted = Port::write(src, length);
     std::printf("tx %u ", static_cast<unsigned>(baud));
@@ -21,6 +36,63 @@ struct RecordingPort : scheduler_test::Port {
   }
 };
 
+struct DispatcherTerminal : TestTerminal<RecordingPort> {
+  void input(const std::string& line) {
+    for (unsigned char byte : line) {
+      CHECK(console.feed(byte));
+    }
+  }
+
+  void pump() {
+    for (unsigned i = 0; i < 4; ++i) {
+      turn();
+    }
+    if (sink.limit) {
+      flush();
+    }
+  }
+};
+
+struct ApplicationMonitor : ConsoleStream {
+  std::string input;
+  std::size_t cursor = 0;
+  Sink capture;
+
+  int read() override {
+    return cursor < input.size() ? static_cast<unsigned char>(input[cursor++]) : -1;
+  }
+  std::size_t write(const char* bytes, std::size_t length) override {
+    CHECK(length <= 64);
+    return capture.write(bytes, length);
+  }
+};
+
+struct ApplicationTerminal {
+  RecordingPort port;
+  ApplicationMonitor monitor;
+  Sink& sink = monitor.capture;
+  ArduinoApplication<RecordingPort> app;
+
+  explicit ApplicationTerminal(const char* frameworkVersion)
+      : app(port, monitor, {"abc123", "clean", "Arduino-ESP32", frameworkVersion, "esp32s3",
+                            "Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)"},
+            0x1234567890abcdefULL) {
+    CHECK(app.begin());
+    pump();
+    CHECK(port.writes.empty() && port.baud == 115200 && !port.transmitting);
+    port.time = 1000000;
+  }
+
+  void input(const std::string& line) { monitor.input += line; }
+
+  void pump() {
+    // Leave the clock fixed while servicing buffered console bytes and UART events.
+    for (unsigned i = 0; i < 4096; ++i) {
+      app.service();
+    }
+  }
+};
+
 void dumpOutput(const std::string& bytes) {
   std::printf("out ");
   for (unsigned char byte : bytes) {
@@ -29,28 +101,16 @@ void dumpOutput(const std::string& bytes) {
   std::puts("");
 }
 
-void pump(TestTerminal<RecordingPort>& terminal) {
-  for (unsigned i = 0; i < 4; ++i) {
-    terminal.turn();
-  }
-  if (terminal.sink.limit) {
-    terminal.flush();
-  }
-}
-}  // namespace
-
-int main() {
-  TestTerminal<RecordingPort> terminal;
-  terminal.flush();
+template <class Terminal>
+int replay(Terminal& terminal) {
+  terminal.pump();
   dumpOutput(terminal.sink.output);
   for (std::string line; std::getline(std::cin, line);) {
     terminal.sink.output.clear();
     if (!line.empty() && (line.front() == '>' || line.front() == '!')) {
-      for (unsigned char byte : line.substr(1) + "\n") {
-        CHECK(terminal.console.feed(byte));
-      }
+      terminal.input(line.substr(1) + "\n");
       if (line.front() == '>') {
-        pump(terminal);
+        terminal.pump();
       }
     } else {
       std::istringstream input(line);
@@ -60,7 +120,7 @@ int main() {
         std::uint64_t delta = 0;
         CHECK(input >> delta);
         terminal.port.time += delta;
-      } else if (action == "rx") {
+      } else if (action == "rx" || action == "rx-block") {
         std::vector<std::uint8_t> reply;
         unsigned byte;
         while (input >> std::hex >> byte) {
@@ -68,6 +128,7 @@ int main() {
           reply.push_back(static_cast<std::uint8_t>(byte));
         }
         CHECK(!reply.empty() && !terminal.port.transmitting);
+        terminal.port.expectBlockRead = action == "rx-block";
         terminal.port.deliver(std::move(reply));
       } else if (action == "limit") {
         CHECK(input >> terminal.sink.limit);
@@ -83,8 +144,21 @@ int main() {
       } else {
         CHECK(false && "unknown script instruction");
       }
-      pump(terminal);
+      terminal.pump();
+      CHECK(!terminal.port.expectBlockRead);
     }
     dumpOutput(terminal.sink.output);
   }
+  return 0;
+}
+}  // namespace
+
+int main(int argc, char** argv) {
+  if (argc == 2) {
+    ApplicationTerminal terminal(argv[1]);
+    return replay(terminal);
+  }
+  CHECK(argc == 1);
+  DispatcherTerminal terminal;
+  return replay(terminal);
 }

@@ -29,26 +29,153 @@ During the hold, `help`, model selection, status and machine attachment work. A 
 request returns `NOT_INITIALIZED` and must be issued again after the interval. Both SKU
 specifications allow up to 1000 ms for power-on. [Device ratings and wire colors](../../docs/reference/hardware.md)
 
-## Build and read
+## Build and open the console
 
 From the repository root with PlatformIO Core 6.2.0, build for the ESP32-S3-DevKitC-1.
 
 ```sh
+pio --version
 pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-esp32s3
 pio pkg list --project-dir examples/01_basic_bringup_cli -e sen059x-cli-esp32s3
 ```
 
-Open the board's console at 115200 baud. For a unit marked SEN0591, enter the following
-commands. Use `model SEN0592` for the 5 m unit. `read realtime` starts a measurement.
+For the FieldCore profile, use a separate PlatformIO Core 6.1.19 installation and set
+`PLATFORMIO_CORE_DIR` to a separate directory before building. Both profiles use the same
+console and GPIO defaults. The official platform 8.0.0 uses Arduino-ESP32 3.3.12.
+The pioarduino 55.03.311 release uses Arduino-ESP32 3.3.11. Both use ESP-IDF 5.5.5.
+
+```sh
+pio --version
+pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-fieldcore-esp32s3
+pio pkg list --project-dir examples/01_basic_bringup_cli -e sen059x-cli-fieldcore-esp32s3
+```
+
+Connect the ESP32-S3's USB-to-UART port and run `pio device list` to identify its serial
+port. Substitute that port for `COM7` below. Upload the selected environment using
+the same build command with `-t upload --upload-port COM7`, then open the monitor.
+
+```sh
+pio device monitor --baud 115200 --port COM7
+```
+
+If the firmware was built with USB CDC on boot, use the board's native USB connector
+and its CDC port instead. Exit the monitor with Ctrl+C before another upload.
+`ver` displays the compiled framework version, target and board. A machine client
+can use `@1 session bench_A` to get the same identity and the current endpoint.
+
+## Measurements and settings
+
+Select the model from the device marking. The commands below start at the factory
+endpoint. For a previously commissioned unit, select its actual address with
+`useaddr` and configure the host UART with `host baud` before issuing a read.
+The monitor speed stays at 115200 whatever the sensor rate.
 
 ```text
 model SEN0591
+read processed
 read realtime
+read temperature
+read echo
 latest realtime
+readregs 0x0100 3
+config read address
+config read baud
+config read polarity
+config read threshold
+config read angle
+config read uart-unit
+config read noise
+config read range
+settings
 ```
 
-The shared command reference covers machine attachment, configuration previews, writes,
-verification, and cached diagnostics. [Console commands](../../docs/prompts/CLI_CONTRACT.md)
+Use `model SEN0592` for the 5 m unit. Wait for each live command's terminal result
+before sending the next. `latest` and `settings` read cached observations with zero RS485
+traffic. The three-word diagnostic can trigger ranging and reports raw words. Its block
+response and sampling coherence still need bench observations on both SKUs.
+
+## Addressed commissioning
+
+Record the original values before changing settings. On an isolated single-sensor
+link, preview the desired setting, request a one-write maintenance grant, and confirm.
+An addressed operation reports its FC06 acknowledgement and verifies the setting by
+a separate same-register FC03 at the intended endpoint. For example:
+
+```text
+config read threshold
+config set threshold 750
+maintenance on isolated
+config set threshold 750 confirm
+settings
+```
+
+These confirmed commands cover all eight settings. For each row, use the same command
+without `confirm` to preview it, then request a fresh `maintenance on isolated` grant.
+A verified address or baud change moves the console's target to the new endpoint.
+
+| Setting | Confirmed addressed command | Confirmed send-only command in the isolated profile |
+| --- | --- | --- |
+| Address | `config set address 5 confirm` | `broadcast set address 5 confirm` |
+| Baud | `config set baud 9600 confirm` | `broadcast set baud 9600 confirm` |
+| Switch polarity | `config set polarity 0 confirm` | `broadcast set polarity 0 confirm` |
+| Switch threshold | `config set threshold 750 confirm` | `broadcast set threshold 750 confirm` |
+| Beam angle | `config set angle 2 confirm` | `broadcast set angle 2 confirm` |
+| UART output units | `config set uart-unit us confirm` | `broadcast set uart-unit us confirm` |
+| Noise profile | `config set noise 4 confirm` | `broadcast set noise 4 confirm` |
+| Range | `config set range 3 confirm` | `broadcast set range 3 confirm` |
+
+Switch polarity and threshold describe switch mode. `uart-unit` describes automatic or
+controlled UART output. Typed RS485 readings keep the units of their measurement
+registers. Readback establishes the register value. Physical mode effects, the rate
+used for a baud-change acknowledgement, and power-cycle persistence need separate
+observations. Use `help config set <key>` for SKU-specific limits.
+
+If a write times out, use `result` and `settings` to inspect the result and previous
+value. A complete send with a lost acknowledgement can leave the effect uncertain and
+the previous value historical. Wait for bus settlement, using the recovery procedure
+below when needed. Then use `config read <key>` at the intended addressed endpoint
+before deciding whether to reissue the write.
+
+For an extended address on an isolated device, start at whichever address the unit
+currently uses. This sequence moves it to 248 and restores address 1 before returning
+to the standard profile.
+
+```text
+profile dfrobot-isolated
+config read address
+config set address 248
+maintenance on isolated
+config set address 248 confirm
+config read address
+config set address 1
+maintenance on isolated
+config set address 1 confirm
+profile standard
+config read address
+```
+
+## Isolated send-only commissioning
+
+Use the vendor send form only on an isolated single-sensor link. The following
+sequence previews and sends a threshold change. Record the operation ID reported
+by the console, then run the separate addressed read. Use `result <op>` with the
+recorded ID to retrieve the original send completion, which keeps `verified=false`.
+
+```text
+profile dfrobot-isolated
+config read threshold
+broadcast set threshold 800
+maintenance on isolated
+broadcast set threshold 800 confirm
+config read threshold
+```
+
+For each send-only command in the table, preview, request a fresh grant, and verify
+with `config read <key>`. After a send-only address or baud change, select the intended
+endpoint first with `useaddr 5` or `host baud 9600`, respectively. These commands
+change the local selection. The subsequent addressed read supplies evidence of
+the sensor's setting. [Operator command reference](../../docs/operator-cli.md) ·
+[Command and machine protocol contract](../../docs/prompts/CLI_CONTRACT.md)
 
 ## UART evidence and recovery
 

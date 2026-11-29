@@ -119,10 +119,13 @@ add_test(NAME human_terminal_input COMMAND ${CMAKE_COMMAND}
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
 add_executable(machine_parity machine_parity.cpp)
+target_include_directories(machine_parity PRIVATE ../../examples/01_basic_bringup_cli/src)
 target_link_libraries(machine_parity PRIVATE human_console)
 add_test(NAME machine_protocol COMMAND ${Python3_EXECUTABLE}
   ${CMAKE_CURRENT_SOURCE_DIR}/test_machine_protocol.py $<TARGET_FILE:machine_parity>
   $<TARGET_FILE:human_terminal>)
+add_test(NAME arduino_parity COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/test_arduino_parity.py $<TARGET_FILE:machine_parity>)
 
 foreach(suite exchange scheduler scheduler_raw scheduler_recovery scheduler_settings scheduler_commissioning scheduler_vendor)
   add_executable(${suite} test_${suite}.cpp)

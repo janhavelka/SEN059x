@@ -90,26 +90,37 @@ class Script:
         self.ids[step] = req
         return step
 
-    def reply(self, frame):
+    def reply(self, frame, *, block=False):
         self.step("tick 10000")
-        return self.step("rx " + frame.hex(" "))
+        return self.step(("rx-block " if block else "rx ") + frame.hex(" "))
 
     def run(self, transcript=False):
+        argv = [self.executable] if isinstance(self.executable, str) else self.executable
         run = subprocess.run(
-            [self.executable], input=("\n".join(self.steps) + "\n").encode(),
+            argv, input=("\n".join(self.steps) + "\n").encode(),
             capture_output=True, timeout=12,
         )
-        assert run.returncode == 0, (self.steps, run.stderr.decode(errors="replace"))
+        assert run.returncode == 0, (
+            self.steps, run.stderr.decode(errors="replace"),
+            [bytes.fromhex(line[4:]).decode(errors="replace")
+             for line in run.stdout.decode("ascii").splitlines()[-6:] if line.startswith("out ")],
+        )
         self.output = []
         self.tx = []
+        self.tx_at = []
+        pending_tx = []
         for line in run.stdout.decode("ascii").splitlines():
             kind, _, contents = line.partition(" ")
             if kind == "tx":
                 baud, frame = contents.split()
-                self.tx.append((int(baud), bytes.fromhex(frame)))
+                pending_tx.append((int(baud), bytes.fromhex(frame)))
             else:
                 assert kind == "out", line
                 self.output.append(bytes.fromhex(contents))
+                self.tx_at.append(pending_tx)
+                self.tx.extend(pending_tx)
+                pending_tx = []
+        assert not pending_tx
         assert len(self.output) == len(self.steps) + 1
         if transcript:
             for step, output in zip(self.steps, self.output[1:]):
@@ -132,7 +143,7 @@ class Script:
         return reply
 
 
-def replay_row(executable, row, golden, model, vendor, transcript):
+def replay_row(executable, row, golden, model, vendor, transcript, *, clock_start_ms=0):
     write = row["function"] == "FC06"
     register, word = (int(row[key], 0) for key in ("register", "word"))
     frame = request(255 if vendor else 1, 6 if write else 3, register, word if write else 1)
@@ -183,6 +194,10 @@ def replay_row(executable, row, golden, model, vendor, transcript):
                 terminal = script.reply(read_reply(address, word))
         script.run(transcript)
         assert script.tx == expected_tx, (model, command, expected_tx, script.tx)
+        if write:
+            assert not script.tx_at[preview] and not script.tx_at[refused]
+        if vendor:
+            assert not script.tx_at[lookup]
         count = 2 if write and not vendor else 1
         if not machine:
             out = script.output[terminal].decode()
@@ -228,7 +243,7 @@ def replay_row(executable, row, golden, model, vendor, transcript):
             assert sample["value"] == (word / 10 if kind == "temperature" else word)
             assert sample["unit"] == {"temperature": "degC", "echo": "us"}.get(kind, "mm")
             assert sample["sampleGeneration"] > 0 and sample["bindingGeneration"] > 0
-            assert sample["observationMs"] == 10 and sample["ageMs"] == 0 and sample["quality"]
+            assert sample["observationMs"] == clock_start_ms + 10 and sample["ageMs"] == 0 and sample["quality"]
             assert sample["valid"] is True and sample["fresh"] is True
         else:
             assert result["cmd"] == "config read" and data["raw"] == word

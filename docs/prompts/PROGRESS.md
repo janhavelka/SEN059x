@@ -1916,3 +1916,39 @@ python -X utf8 -B test/native/test_machine_protocol.py .pio/sen059x-native/machi
 - Drive the existing operation expectations through a scripted UART, monitor and clock around `ArduinoApplication::begin/service`. For **each SKU**, check both renderers on 12 reads, 8 addressed writes and 8 isolated sends. Compare exact frames and cache-only zero TX. Verify FC06 by separate addressed FC03, preserve uncertainty after a lost ACK, and retrieve the original unverified send after later readback. Exercise standard and extended address selection and restoration and all eight sensor baud choices. Reject a supported baud in the backend and verify the signed error, previous host endpoint and transfer count. [Operation matrix](OPERATIONS.csv) · [Manufacturer exchanges](../reference/protocol/modbus_vectors.csv)
 - For `readregs 0x0100 3`, check exactly 11 reply bytes on success and five on exception. Reject a short or overlong reply and an undocumented span. Seed a valid typed sample first and check its value and timestamp after failure. Extend the example README with both build commands, monitor port selection at 115200, runnable commands for every operation and the verification, uncertainty and restore sequences. [Console contract](CLI_CONTRACT.md) · [Current walkthrough](../../examples/01_basic_bringup_cli/README.md)
 - Phase c assigns requirements coverage, tests and scope to one reviewer and correctness, edge cases and simplicity to the other. Independently swap the Core versions and inject the baud rejection, then record all six dispositions and affected reruns. Bench evidence remains open separately for SEN0591 and SEN0592, including physical direction timing, echo, output-mode effects, baud-change acknowledgement rate and persistence.
+
+### 20 — Arduino peer parity implementation, phase b
+
+The wrapper committed and pushed the phase-a ledger at `20a9a4712d864dfd5db122306a51fcf318cdb329` at 01:55:23 on November 29. Dispatch CI passed on that SHA. Phase b tested that base with the CLI build, native replay and walkthrough changes described here. [Dispatch CI](https://github.com/janhavelka/SEN059x/actions/runs/46208717962)
+
+**Firmware.** Both environments use the same source filter, board and GPIO settings. The peer inherits the pioarduino release's own package resolution. Run from the repo root using the respective Core in isolated directories. [Example configuration](../../examples/01_basic_bringup_cli/platformio.ini)
+
+```sh
+pio --version
+pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-esp32s3
+pio pkg list --project-dir examples/01_basic_bringup_cli -e sen059x-cli-esp32s3
+pio --version
+pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-fieldcore-esp32s3
+pio pkg list --project-dir examples/01_basic_bringup_cli -e sen059x-cli-fieldcore-esp32s3
+```
+
+The evidence root is `C:/esp/build/sen059x-loop/20b-000703/`. Run `python -X utf8 -B C:/esp/build/sen059x-loop/20b-000703/build.py primary` and repeat with `peer` and `UV_OFFLINE=1`, `UV_LINK_MODE=copy` on this seeded machine. The primary used `C:/pio/penv/Scripts/pio.exe` and the peer used the managed `python.exe -B -m platformio`. The first peer attempts needed SCons and esptool's offline build dependencies. The writable peer directory was populated from `C:/p07pio`, including its Python environment and uv cache, with the required pioarduino SCons 4.8.1 package copied from `C:/pio-e55`. The CLI builds and package listings then passed.
+
+| Lane | Core / platform / Arduino / esptool | Static RAM / flash | Evidence under the root |
+| --- | --- | --- | --- |
+| Primary | 6.2.0 / official 8.0.0 / 3.3.12 / 5.4.0 | 37,672 / 485,001 bytes | `primary/{version,config,build,packages,elf-identity,linked-symbols,artifact-sha256}.txt`, `primary/build/sen059x-cli-esp32s3/firmware.{elf,bin}` |
+| FieldCore | 6.1.19 / pioarduino 55.03.311 (resolver 55.3.311) / 3.3.11 / 5.3.0 | 37,664 / 360,929 bytes | `peer/{version,config,build,packages,elf-identity,linked-symbols,artifact-sha256}.txt`, `peer/build/sen059x-cli-fieldcore-esp32s3/firmware.{elf,bin}` |
+
+`check-elf.py` uses both lanes' disassembly and ELF data to read the six fields of the `ConsoleIdentity` aggregate loaded by `setup()`. Both identify Arduino-ESP32, `esp32s3`, ESP32-S3-DevKitC-1-N8 and revision `20a9a47` with a dirty worktree. The framework versions match their respective resolver lists. The linked images and SDK manifests report IDF v5.5.5 at `b774170ff46`. Both have `setup()`, `loop()`, the RS485 adapter, scheduler and console symbols. The primary calls the compiled application methods. The peer inlines composition, with the shared console constructor and target selection in `setup()` and the RX and console service calls in `loop()`.
+
+**Host replay and operator commands.** The fixture runs `ArduinoApplication::begin/service` with a scripted monitor, UART and clock and injects each lane's framework, target and board identity. For each lane identity and each SKU, 12 read, eight addressed FC06 and eight send-only human/machine pairs passed. The transcript checks exact bytes and UART rates, zero TX for previews and cached results, verified addressed readback, a lost-ACK result with historical settings, and an immutable send-only result after an independent read. Extended addresses 248 and 254 were set and restored to 1. All eight sensor baud writes verified at their intended endpoints. The raw read used an 11-byte buffer, accepted 11-byte data and five-byte exceptions, rejected short and overlong replies and refused an undocumented span before TX. Typed failure and raw replay preserved the previous valid sample and timestamp. The walkthrough covers both builds, wiring, monitor selection and these operator sequences. [Walkthrough](../../examples/01_basic_bringup_cli/README.md) · [Application matrix](../../test/native/test_arduino_parity.py)
+
+```sh
+cmake --build .pio/sen059x-native --config Release --parallel 8
+ctest --test-dir .pio/sen059x-native -C Release --output-on-failure --no-tests=error
+python -X utf8 -B test/native/test_arduino_parity.py .pio/sen059x-native/machine_parity.exe --transcript
+```
+
+All 33 CTest cases, both Arduino read-only probe builds, 40 offline Python tests, 30 original snapshots, promptset validation, probe self-test, generated version and Doxygen passed. The walkthrough contains all 28 matrix commands. Logs are `native-build.txt`, `ctest.txt`, `arduino-parity.txt`, `probes.txt`, `check-*.txt`, `walkthrough.txt` and `doxygen.txt`. The local package run in `package.txt` stopped at the managed Core's SPDX download, so the packaged IDF consumer was not rebuilt in this run. CI on the phase-b commit is pending the wrapper push.
+
+Phase c owns parallel independent review, a swapped-Core challenge, a rejected-baud challenge and the six review dispositions. For each of SEN0591 and SEN0592, bench observations remain open for raw block response, DE timing, echo, output-mode effects, baud-change ACK rate and power-cycle persistence.
