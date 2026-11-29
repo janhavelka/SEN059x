@@ -28,7 +28,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 18 | `shared-cli` | Complete |
 | 18A | `cli-audit` | Complete |
 | 19 | `arduino-primary` | Complete |
-| 20 | `arduino-example` | In progress |
+| 20 | `arduino-example` | Complete |
 | 20A | `arduino-audit` | Planned |
 | 21 | `idf-port` | Planned |
 | 22 | `idf-example` | Planned |
@@ -1973,3 +1973,13 @@ Two fresh parallel reviewers examined the seven-file change from `20a9a4712d864d
 - The phase-b native build, CTest and application transcript commands passed on the reviewed SHA (33/33 CTest cases). Logs are `20c-003703/native-build.txt`, `ctest.txt` and `arduino-parity.txt`. All 40 offline Python tests, 30 snapshot hashes, probe self-test, version and promptset checks passed.
 
 Phase d will record final acceptance. Raw block response, physical DE timing, echo, output-mode effects, baud-change ACK rate and power-cycle persistence remain open on each of SEN0591 and SEN0592.
+
+### 20 — Arduino peer parity acceptance, phase d
+
+Prompt 20 produced `arduino-example`. The stage started at `20a9a4712d864dfd5db122306a51fcf318cdb329`. The clean firmware build revision was `a6993a334d2ec67d6dc68c0d2334a0bfdc58b31d`. The wrapper verified phase-c revision `13b5a579a1551f6d2b1ffc694005893c2f10821e` on `origin/main` at 00:41:18 on November 30. The delta contained only the phase-c ledger entry, so the firmware and native test inputs match. CI passed `verify` (including the package check and three primary firmware builds) and `idf-consumer` on the phase-c revision. The six phase-c assignments found no issue requiring a correction. [CI receipt](https://github.com/janhavelka/SEN059x/actions/runs/46324659389)
+
+- **Firmware.** Both named builds and package listings passed in the isolated phase-c lanes. The retained primary resolver reports Core 6.2.0, Espressif32 8.0.0 and Arduino-ESP32 3.3.12. The peer resolver reports Core 6.1.19, platform 55.3.311 from release 55.03.311 and Arduino-ESP32 3.3.11. At acceptance, the phase-c ELF check reproduced both linked `setup()`/`loop()` composition and identity records for the ESP32-S3-DevKitC-1-N8 and IDF 5.5.5. All four ELF/BIN SHA-256 hashes matched `20c-003703/sha256.txt`. The build commands, resolver lists and artifact paths are in the phase-c entry. [Firmware entry point](../../examples/01_basic_bringup_cli/src/main.cpp) · [Operator walkthrough](../../examples/01_basic_bringup_cli/README.md)
+- **Host parity.** `cmake --build .pio/sen059x-native --config Release` and `ctest --test-dir .pio/sen059x-native -C Release --output-on-failure` passed on the phase-c revision (33/33 tests). `python -X utf8 -B test/native/test_arduino_parity.py .pio/sen059x-native/machine_parity.exe --transcript` passed for each SKU with each injected framework identity. Each combination covered 12 reads, eight addressed writes and eight send-only human/machine pairs, with exact traffic, zero TX from previews and cached results, raw RX bounds and preservation of the previous valid sample on failure.
+- **Negative and offline checks.** The phase-c swap and baud commands passed again. Both swapped Core lanes failed version validation. On both SKUs the simulated UART rejection kept `IO detail -311`, address 17, the selected and applied 9600 baud rate, idle DE and zero TX. Retrying after clearing the fault succeeded. The promptset, version and probe self-test checks passed, along with 40 Python tests and 30 bundled snapshots. Final local logs are in `C:/esp/build/sen059x-loop/20d-005203/`.
+
+Prompt 20A can audit stages 19 and 20 together. For each of SEN0591 and SEN0592, raw block response and coherence, physical DE timing, echo, output-mode effects, baud-change acknowledgement rate and power-cycle persistence remain open for bench verification.
