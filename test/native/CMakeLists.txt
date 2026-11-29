@@ -96,6 +96,11 @@ add_library(human_console STATIC
 )
 target_link_libraries(human_console PUBLIC owner_scheduler)
 
+add_executable(arduino_application test_arduino_application.cpp)
+target_include_directories(arduino_application PRIVATE ../../examples/01_basic_bringup_cli/src)
+target_link_libraries(arduino_application PRIVATE human_console)
+add_test(NAME arduino_application COMMAND arduino_application)
+
 add_executable(test_human_console test_human_console.cpp)
 target_link_libraries(test_human_console PRIVATE human_console)
 add_test(NAME human_console COMMAND test_human_console)

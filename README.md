@@ -43,6 +43,10 @@ The ESP32-S3 Arduino example polls `0x0101` through a half-duplex RS485
 transceiver. Set the RX, TX and DE/RE pins for the board before running it on
 hardware. [ESP32-S3 wiring and build](examples/platformio-esp32/README.md)
 
+For interactive bring-up, the ESP32-S3 console accepts human commands and
+machine requests over `Serial`. Select the SKU from its marking before a live
+read. The console uses `Serial2` for the RS485 bus. [Bring-up console and wiring](examples/01_basic_bringup_cli/README.md)
+
 ## Shared RS485 bus
 
 Use a distinct unicast address per sensor and one outstanding request per
@@ -132,10 +136,10 @@ python scripts/fetch_originals.py --verify
 python scripts/generate_version.py check
 ```
 
-To build the ESP32-S3 example with the managed PlatformIO installation on
-Windows, run `.\scripts\pio.cmd run`. With PlatformIO on your path, run
-`pio run -e esp32-s3-devkitc-1`. The package check uses the same PlatformIO
-installation and PyYAML. On Windows, install `PyYAML==6.0.3` in the Python
+Build the ESP32-S3 probe with PlatformIO Core 6.2.0 using
+`pio run -e esp32-s3-devkitc-1`. On Windows, check `.\scripts\pio.cmd --version`
+and use a separate 6.2.0 installation if the managed version differs.
+The package check uses PlatformIO and PyYAML. On Windows, install `PyYAML==6.0.3` in the Python
 environment that runs the check. For a fresh Linux CI environment, install
 the [pinned tools](requirements-ci.txt) with `python -m pip install -r requirements-ci.txt`.
 

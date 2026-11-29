@@ -2,9 +2,9 @@
 
 Příklad je nově napsaný read-only program pro SEN0591/SEN0592, **není hardwarově otestovaný**. Používá default 115200/8N1/slave=1 a registr `0x0101`. Předpokládá RS485 half-duplex transceiver s DE a /RE elektricky spojeným na jediný GPIO (vysoká úroveň = vysílání).
 
-V `platformio.ini` uprav `board`, RX, TX, DE podle skutečné desky; výchozí GPIO16/17/4 jsou **pouze ilustrace**, nikoliv schéma tvého zařízení. Připoj VCC/GND podle modelu a RS485 A/B na oddělený transceiver. Bez transceiveru nelze připojit RS485 vedení přímo na ESP32.
+Podle skutečné desky nastav `board`, RX, TX a DE. Výchozí GPIO16/17/4 jsou uvedené ve [společném profilu](../arduino-primary.ini). Připoj VCC/GND podle modelu a RS485 A/B na oddělený transceiver. Bez transceiveru nelze připojit RS485 vedení přímo na ESP32.
 
-Následující příkazy spouštěj z adresáře `examples/platformio-esp32/`.
+Následující příkazy pro PlatformIO Core 6.2.0 spouštěj z adresáře `examples/platformio-esp32/`.
 
 ```sh
 pio run
@@ -12,7 +12,7 @@ pio run -t upload
 pio device monitor
 ```
 
-Z kořene repozitáře lze tentýž příklad sestavit příkazem `pio run -e esp32-s3-devkitc-1`. Ve Windows lze použít `.\scripts\pio.cmd run`.
+Z kořene repozitáře lze tentýž příklad sestavit příkazem `pio run -e esp32-s3-devkitc-1`. Ve Windows ověř verzi příkazem `.\scripts\pio.cmd --version`. Pokud se liší, spusť sestavení ze samostatné instalace Core 6.2.0.
 
 Po zapnutí program vyčká 1200 ms a poté čte aktuální vzdálenost v mm. Každému dotazu vyhradí 1200 ms včetně přenosu a čekání na ticho po posledním bajtu. Přijatou výjimku Modbus vypíše až po ověření délky rámce, adresy a CRC.
 

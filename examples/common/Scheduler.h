@@ -15,6 +15,9 @@ class SchedulerPort : public ExchangePort {
   virtual bool supportsBaud(std::uint32_t baud) const = 0;
   // Select the host's 8N1 format on a settled line, in RX. Preserve the old rate on failure.
   virtual Status configure8N1(std::uint32_t baud) = 0;
+  // A polling adapter can keep a late candidate in its FIFO until it has boundary evidence.
+  // Both automatic and operator-triggered recovery consult this before consuming retired RX.
+  virtual bool recoveryReady() const { return true; }
   // Confirm externally performed recovery of this retired endpoint. Success guarantees
   // local TX physically stopped (drained or reset), DE in RX, the remote source isolated
   // or reset, all old bytes/events retired, and an idle RTU boundary. A flush, silence,
@@ -77,7 +80,10 @@ class Scheduler {
   static constexpr std::size_t BINDINGS = 4;
   static constexpr std::size_t OPERATIONS = 4;
 
-  explicit Scheduler(SchedulerPort& port) : port_(port) {}
+  // The application may withhold live admission until a sensor's power-on interval ends.
+  // readyAtUs is an absolute timestamp on the port clock. Local console actions stay available.
+  explicit Scheduler(SchedulerPort& port, std::uint64_t readyAtUs = 0)
+      : port_(port), readyAtUs_(readyAtUs) {}
   // A successful bind starts a fresh generation even at the same address. A rejected bind
   // preserves the current binding and all work. Select DFRobotIsolated only on an isolated bus.
   Status bind(std::size_t slot, DeviceModel model, std::uint8_t address, std::uint32_t baud,
@@ -221,6 +227,7 @@ class Scheduler {
   void finishAttempt();
   std::uint64_t queueWake(std::uint64_t wake) const;
   SchedulerPort& port_;
+  const std::uint64_t readyAtUs_;
   std::optional<std::uint32_t> hostBaud_;
   std::array<Binding, BINDINGS> bindings_{};
   std::array<Operation, OPERATIONS> operations_{};

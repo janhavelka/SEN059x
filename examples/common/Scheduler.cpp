@@ -361,7 +361,11 @@ Status Scheduler::enqueue(std::size_t slot, Route route, std::uint16_t reg, std:
                                       descriptor)) {
     return INVALID;
   }
-  if (deadlineUs <= port_.nowUs()) {
+  const auto now = port_.nowUs();
+  if (now < readyAtUs_) {
+    return {Err::NOT_INITIALIZED, 0, "Sensor power-on interval in progress"};
+  }
+  if (deadlineUs <= now) {
     return QUEUE_TIMEOUT;
   }
   for (auto& op : operations_) {
@@ -767,6 +771,9 @@ bool Scheduler::recover() {
   const auto& retired = exchange_->result();
   if (retired.txAccepted != 8 || retired.request.scope == WriteScope::VendorSendOnly) {
     return false;  // No attributable reply can settle a partial request or a vendor send.
+  }
+  if (!port_.recoveryReady()) {
+    return false;
   }
   const auto batch = port_.read(rx_.data(), rx_.size());
   if (!batch.uartStatus || batch.origin != AckOrigin::Device || !batch.wireFrameStarted ||

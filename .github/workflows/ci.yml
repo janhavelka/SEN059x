@@ -34,8 +34,11 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y doxygen
           doxygen Doxyfile
-      - name: Build ESP32-S3 read-only example
-        run: pio run -e esp32-s3-devkitc-1
+      - name: Build ESP32-S3 read-only probes and bring-up console
+        run: |
+          pio run -e esp32-s3-devkitc-1
+          pio run --project-dir examples/platformio-esp32 -e esp32-s3-devkitc-1
+          pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-esp32s3
 
   idf-consumer:
     needs: verify

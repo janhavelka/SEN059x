@@ -44,7 +44,8 @@ SEMVER_RE = re.compile(
 
 def _find_project_root() -> Path:
     if ENV is not None:
-        return Path(ENV["PROJECT_DIR"]).resolve()
+        # SCons resolves "." relative to this script, including for a nested example.
+        return Path(ENV.Dir(".").srcnode().abspath).parent
     return Path(__file__).resolve().parent.parent
 
 
