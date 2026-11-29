@@ -27,7 +27,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 17 | `cli-commissioning` | Complete |
 | 18 | `shared-cli` | Complete |
 | 18A | `cli-audit` | Complete |
-| 19 | `arduino-primary` | In progress |
+| 19 | `arduino-primary` | Complete |
 | 20 | `arduino-example` | Planned |
 | 20A | `arduino-audit` | Planned |
 | 21 | `idf-port` | Planned |
@@ -1884,3 +1884,12 @@ The review started on clean `a090285fdba08f8dae1cad1595a25fdfbe1f303c`. The wrap
 - The phase-a native build, CTest and parity commands passed on the correction. All 32 CTest cases passed, including exchange, scheduler, application and console tests. Parity again covered all 56 command pairs. The phase-b adapter fixture, 40 Python tests, 30 snapshot hashes, probe self-test, generated version and changed C++ formatting also passed. These checks re-exercised the affected owner and console behavior from checkpoints 12A and 18A.
 
 Phase d will verify the wrapper's corrective commit and CI receipt, run final acceptance and record the handoff. Software and build evidence cover both SKUs. Physical DE timing, echo, output-mode effects, baud-change ACK rate and persistence remain open on each SKU.
+
+### 19 — Primary Arduino port acceptance, phase d
+
+Prompt 19 is complete. The stage started at `9a83fc3`, added the primary Arduino console in `a090285` and passed final acceptance on `f30bbfa65ebc8553accb96bc6587ba33831688f4`. The wrapper verified that corrective revision on `origin/main` at 01:30:21 on November 29. CI passed on the same SHA. The phase-c table records all six independent review assignments. [Firmware entry point](../../examples/01_basic_bringup_cli/src/main.cpp) · [CI receipt](https://github.com/janhavelka/SEN059x/actions/runs/46206698792)
+
+- **Firmware and pins.** All three phase-a build commands passed under Core 6.2.0. Each resolver reported Espressif32 8.0.0, Arduino framework package `4.30312.261024`, S3 libraries 3.3.12 and esptool `2.50400.0`. The CLI used 485,001 bytes of flash and each read-only probe used 322,358. All six ELF/BIN files and the three package logs were verified at the phase-c paths in `19c-final/`. The Xtensa pin check accepted both legal overrides, confirmed RX14/TX15/DE7 in the compiled adapter and rejected all seven invalid selections.
+- **Console and port.** The native build and all 32 CTest cases passed. For each SKU the application attached with zero transfers, refused an early read and returned 751 mm from the reference frame after startup. During a stalled drain the console answered a passive query and handled deadline expiry. The hardware-register fixture retained DE after all eight TX bytes entered the FIFO and drain failed. In the two phase-c regressions, an extra byte in progress kept the cache empty and ultimately produced `CRC_ERROR`, and an isolated send waited for UART silence. Console parity passed for 40 addressed and 16 isolated human/machine pairs. All 40 offline Python tests, 30 snapshots, the probe self-test and version check passed.
+
+Prompt 20 can consume `arduino-primary`. Independent sensor power requires confirmation at the sensor followed by a controller reset and a one-second hold. Physical DE timing, echo, output-mode effects, baud-change acknowledgement rate and power-cycle persistence still need bench observations for both SEN0591 and SEN0592. [Wiring and startup procedure](../../examples/01_basic_bringup_cli/README.md)
