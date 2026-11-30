@@ -11,8 +11,8 @@ idf_component_register(
 
 foreach(pin SEN059X_RX_GPIO SEN059X_TX_GPIO SEN059X_DE_GPIO)
   if(DEFINED ${pin})
-    if(NOT "${${pin}}" MATCHES "^-?[0-9]+$")
-      message(FATAL_ERROR "${pin} requires an integer GPIO number")
+    if(NOT "${${pin}}" MATCHES "^(0|[1-9][0-9]?)$")
+      message(FATAL_ERROR "${pin} requires a one- or two-digit decimal GPIO number without leading zeros")
     endif()
     target_compile_definitions(${COMPONENT_LIB} PRIVATE "${pin}=${${pin}}")
   endif()

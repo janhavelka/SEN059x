@@ -49,18 +49,19 @@ class Monitor final : public ConsoleStream {
   int read() override {
     constexpr auto errors =
         UART_INTR_RXFIFO_OVF | UART_INTR_FRAM_ERR | UART_INTR_PARITY_ERR | UART_INTR_BRK_DET;
+    std::uint8_t byte{};
+    const bool received = uart_ll_get_rxfifo_len(uart_) != 0;
+    if (received) {
+      uart_ll_read_rxfifo(uart_, &byte, 1);
+    }
+    // Sample sticky faults after extraction so a damaged terminator cannot dispatch a command.
     const auto faults = uart_ll_get_intraw_mask(uart_) & errors;
     if (faults) {
-      uart_ll_rxfifo_rst(uart_);
       uart_ll_clr_intsts_mask(uart_, faults);
+      uart_ll_rxfifo_rst(uart_);
       return 0;  // Poison the current CLI line through the next terminator after losing bytes.
     }
-    if (!uart_ll_get_rxfifo_len(uart_)) {
-      return -1;
-    }
-    std::uint8_t byte;
-    uart_ll_read_rxfifo(uart_, &byte, 1);
-    return byte;
+    return received ? byte : -1;
   }
 
   std::size_t write(const char* bytes, std::size_t length) override {
