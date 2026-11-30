@@ -30,7 +30,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 19 | `arduino-primary` | Complete |
 | 20 | `arduino-example` | Complete |
 | 20A | `arduino-audit` | Complete |
-| 21 | `idf-port` | Planned |
+| 21 | `idf-port` | In progress |
 | 22 | `idf-example` | Planned |
 | 22A | `idf-audit` | Planned |
 | 23 | `runner-client` | Planned |
@@ -2115,3 +2115,42 @@ No in-scope defect or unexpected change was confirmed. Phase d owns final accept
 `commands.txt` in the evidence directory maps the exact reruns to their logs. `sha256.txt` identifies all four ELF/BIN pairs, `elf.log` and `comparison.log` record firmware identity checks, and `native-4.log` and `native-5.log` retain the host transcripts. Release CTest passed 33/33. All 40 offline Python tests, 30 reference hashes, probe self-test, generated-version and promptset checks passed.
 
 Neither SKU was exercised on a board. Physical DE timing, echo, raw block response and coherence, output-mode effects, baud-change acknowledgement rate and power-cycle persistence remain open separately for SEN0591 and SEN0592. The next ready prompt is 21, the native ESP-IDF port.
+
+### 21 — Native ESP-IDF port baseline, phase a
+
+The clean starting and baseline-tested revision was `5f8eee20c510f3fe7ae9b71abcf51d2b07827b5c`. The wrapper verified `main` and `origin/main` there at 09:51:38. The 20A acceptance commit changed only this ledger after the tested `c9aeacf`. Both CI jobs passed on the starting revision. The SDK job links the installed package consumer. The native console directory is absent at this revision. [Prompt 21](21-esp-idf-port.md) · [CI run 46385310247](https://github.com/janhavelka/SEN059x/actions/runs/46385310247)
+
+**Verified inputs.** Stage 18 delivered `shared-cli` at `9568193`. Checkpoint 18A tested its ticket-scoped cancellation fix at `82f9c84` and delivered `cli-audit` at `9a83fc3`. Since that audit, the shared owner gained a power-on admission gate, port-controlled frame closure and a late-frame readiness check. The human and machine dispatchers consume that owner through `HumanConsole::feed`, `machineLine` and `HumanConsole::service`. On the starting revision, Release CTest passed 33/33. The shared replay matched 40 addressed and 16 isolated human/machine pairs. The Arduino application replay passed on each SKU under both framework identities. Logs are in `C:/esp/build/sen059x-loop/21-a-095208/`. [Dispatcher](../../examples/common/HumanConsole.cpp) · [Machine channel](../../examples/common/MachineConsole.cpp) · [Exchange](../../examples/common/Exchange.cpp) · [Scheduler](../../examples/common/Scheduler.cpp)
+
+**Component and build review (requirements, scope and simplicity).** The root registers twelve portable sources and C++17. IDF 5.5.5 takes the component name from the directory basename and resolves relative sources against the component directory. Follow the pinned SHZK example. An example-local `components/sen059x/CMakeLists.txt` includes the root registration, whose source and include paths resolve against `CMAKE_CURRENT_LIST_DIR`. Keep one core source inventory. In the new project's `main`, register `main.cpp`, the native adapter and the nine shared owner/CLI translation units from the host CMake target. Declare `REQUIRES sen059x` and the directly used SDK components, including UART, GPIO, timer and FreeRTOS. Put long-lived console and owner storage outside the `app_main` task stack. [Pinned peer registration](https://github.com/janhavelka/SHZK-PT/blob/59d76c502a90bef8038ced2b72a2d50df98184e9/examples/common/components/shzk_pt/CMakeLists.txt) · [Peer app_main](https://github.com/janhavelka/SHZK-PT/blob/59d76c502a90bef8038ced2b72a2d50df98184e9/examples/espidf_basic/main/main.cpp) · [Shared source list](../../test/native/CMakeLists.txt)
+
+**UART and fault review (correctness, edge cases and tests).** Select the DevKitC-1 UART0 bridge at 115200 (TX43/RX44) and UART2 in 8N1, initially 115200. Preserve `SEN059X_RX_GPIO`, `SEN059X_TX_GPIO` and `SEN059X_DE_GPIO` with defaults 16/17/4. Validate input/output capability, distinctness and console conflicts before enabling TX. Set the tied DE and /RE latch low before enabling the output. Gate sensor TX on explicit model selection and 1000 ms since known sensor power availability. Exercise all eight baud rates, including 14400 and 76800. Feed one scheduler and both renderers from the same bounded service loop. Retain declined input and partial output, keep SDK logs out of machine records, use monotonic microseconds, and bound RTOS waits by the next deadline with explicit sub-tick handling. Build identity covers a fresh boot ID, SDK version, target, board, firmware revision/dirty state and library version. [Pin precedent](../../examples/01_basic_bringup_cli/src/ArduinoBus.cpp) · [Both SKU power-on ratings](../reference/hardware.md) · [Identity contract](VERSIONS.md)
+
+In SDK `components/esp_driver_uart/src/uart.c`, `uart_tx_chars` takes the TX mutex with `portMAX_DELAY`. Establish exclusive access or use a bounded FIFO operation. A zero-tick `uart_wait_tx_done` timeout means drain is pending. Use physical idle before releasing DE. A buffered read supplies delivered bytes and observed errors. An empty poll or RX timeout event alone cannot establish per-byte gaps, t3.5 wire closure or device origin. Event-queue saturation can also lose errors. Carry overflow, framing/parity and native error detail through the owner. For FC06 and late recovery, supply positive boundary and origin evidence from the adapter or return the unqualified result. FieldCore's pinned backend and caller preserve this distinction. [SDK driver](https://github.com/espressif/esp-idf/blob/b774170ff46c393eeb5e495ea37936038d3f4f4f/components/esp_driver_uart/src/uart.c#L1485) · [FieldCore backend](https://github.com/janhavelka/FieldCore-node/blob/c40ea8341edf8d665460b902cafefbe857a7f73f/src/rs485/ArduinoRs485Backend.cpp#L262) · [FieldCore caller](https://github.com/janhavelka/FieldCore-node/blob/c40ea8341edf8d665460b902cafefbe857a7f73f/src/rs485/Rs485Task.cpp#L1571)
+
+**Phase b fixture and acceptance.** Through the same application pump and native adapter used by `extern "C" void app_main()`, substitute the clock and hardware boundary. On each SKU, boot, attach, select the model and issue passive queries with zero TX. After startup, `read realtime` at address 1 emits `01 03 01 01 00 01 D4 36`. A qualified `01 03 02 02 EF F8 A8` yields 751 mm. Check valid overrides and reject console/DE pin conflicts. Verify these failures independently. [Manufacturer example 2](../reference/protocol/modbus_vectors.csv) · [Existing comparable fault cases](../../test/native/test_arduino_application.cpp)
+
+| Injection | Required observation |
+| --- | --- |
+| Accept three of eight TX bytes | Retain the count and hold DE until physical idle, then return IO. An unresolved partial request blocks the next TX. |
+| Accept all eight, keep the shifter busy past deadline | Return TIMEOUT with DE asserted. A passive command still works. After drain, release DE and reject new TX until qualified settlement. A late reply cannot publish a sample. Challenge a FIFO-empty-only drain predicate. |
+| Silent RX, stalled console output, failed SDK call | Advance the sensor deadline under zero output credit, resume the original terminal exactly once, retain the failed call's native detail and check the next admission. |
+| RX overflow, parity/framing fault, ambiguous FC06 echo | Reject the damaged or unqualified frame. Preserve prior sample/setting history and require addressed readback for verification. |
+
+**Build lane.** `C:\esp\idf.cmd 5.5.5 --version` reports `ESP-IDF v5.5.5-dirty`. SDK HEAD equals the v5.5.5 tag at `b774170ff46c393eeb5e495ea37936038d3f4f4f`. All 42 tracked files flagged by the SDK checkout compared byte-for-byte equal to their tagged blobs. Keep the observed SDK label. The comparison is in `sdk-comparison.txt` with the baseline logs. The local package check initially could not load the SPDX index. With the recorded offline SPDX 3.27.0 index (Git blob `8970ea00c761a7bd7c9f63a6a9572b2d09b8d930`), it verified all 32 archive entries and prepared the independent consumer. See `pack.log` and `pack-retry.log`. The Windows ESP32-S3 build directories below were created empty for phase b. Prepare the package fixture from the changed registration in a fresh destination.
+
+```powershell
+$lane = 'C:/esp/build/sen059x-loop/21-idf'
+cmake -S test/native -B .pio/sen059x-native -DCMAKE_BUILD_TYPE=Release
+cmake --build .pio/sen059x-native --config Release --parallel 8
+# Register the new adapter fixture as idf_port in phase b.
+ctest --test-dir .pio/sen059x-native -C Release -R '^idf_port$' --output-on-failure --no-tests=error
+ctest --test-dir .pio/sen059x-native -C Release --output-on-failure --no-tests=error
+$env:PYTHONPATH = 'C:/esp/build/sen059x-loop/04Ab-152203/spdx'
+$env:PLATFORMIO_CORE_DIR = "$lane/pio-core"
+python -B scripts/check_package.py --prepare-idf "$lane/consumer"
+C:\esp\idf.cmd 5.5.5 --no-ccache -C "$lane/consumer" -B "$lane/package" -D IDF_TARGET=esp32s3 build
+C:\esp\idf.cmd 5.5.5 --no-ccache -C examples/espidf_basic -B "$lane/cli" -D IDF_TARGET=esp32s3 build
+```
+
+Record both ELFs. In the application link map and `compile_commands.json`, verify one `sen059x` component and one compilation of each shared source. Use the lane's `xtensa-esp32s3-elf-nm -C --defined-only` on the app ELF to locate `app_main`, `HumanConsole::feed`, the scheduler and native adapter. Verify the independent package links the portable component. Rerun the focused fixture, full CTest, promptset, offline Python, probe self-test, snapshots and version check after integration. Check CI on the exact final code SHA and record the separate local console link. Phase c requires fresh independent component/build review and a reviewer-injected short TX and drain timeout through the completed adapter. Physical DE timing, echo, raw block coherence, output-mode effects, baud acknowledgement rate and persistence remain open for SEN0591 and SEN0592 individually. [Verification](VERIFICATION.md#native-esp-idf-esp32-s3)
