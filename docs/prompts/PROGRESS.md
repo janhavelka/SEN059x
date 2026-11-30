@@ -2041,3 +2041,40 @@ python -X utf8 -B "$d/echo-check.py"
 **Next slice and final gates.** In phase b, compare the framework, version, board and target from each ELF with the human and machine replay fields (the host fixture supplies its own Git revision), then challenge the comparison with the other lane's framework identity. Retain the matching and mismatched results alongside the per-image hashes. Use the register fixture to challenge a busy TX shifter after FIFO acceptance through the same application. Reproduce any discrepancy before correcting code or tests. Phase c independently rechecks the original range plus subsequent changes. Final acceptance repeats the four links, ELF checks, both transcript commands and port challenges on the integrated code, with exact-SHA CI for any substantive correction. The baseline also passed 40 Python tests, 30 snapshot hashes, probe self-test, generated-version and promptset checks (`offline-1.log` through `offline-5.log`).
 
 For both SEN0591 and SEN0592, raw block response and coherence, physical DE timing, echo, output-mode effects, baud-change ACK rate and power-cycle persistence still need bench evidence.
+
+### 20A — Firmware identity and stalled TX, phase b
+
+The wrapper verified clean `main` and `origin/main` at `38b6d154c22d47fa6fb547b0dba89a919d8fc05e` at 09:15:34 on November 30. Its only change from the audited completion commit `70b2159` was the phase-a ledger entry. Both CI jobs, `verify` and `idf-consumer`, passed on `38b6d15`. [CI receipt](https://github.com/janhavelka/SEN059x/actions/runs/46380144080)
+
+**Firmware identity.** All eight retained phase-a ELF/BIN hashes matched their manifest. Both console profiles and both probes also built in fresh directories at `38b6d15`. The table identifies the two console ELFs from each revision.
+
+| Clean revision | Console environment | ELF SHA-256 |
+| --- | --- | --- |
+| `70b2159` | `sen059x-cli-esp32s3` | `1214110A67DADA610D9DAE8022A9375FE73B022A3BF2940573F3B8787CCB4D93` |
+| `70b2159` | `sen059x-cli-fieldcore-esp32s3` | `FC3DB78C8C6291AA2FF8D6355904F1F3132AD3BEE9CA7BC3CC3334CA0B939619` |
+| `38b6d15` | `sen059x-cli-esp32s3` | `F0FAFD7B7EC02E6B8B36A477E84FC2AC19F542CFF0F22F774B3342A3806788C8` |
+| `38b6d15` | `sen059x-cli-fieldcore-esp32s3` | `8C13EC9E5CD739B0E87DF3E79A0BF5C692A5097EAA17CEC436EC736251607BEA` |
+
+For each ELF, the framework, framework version, target and board loaded by `setup()` matched human `ver`, machine `session` and machine `ver` from its corresponding host replay. Primary resolved Core 6.2.0 / Espressif32 8.0.0 / Arduino 3.3.12. Peer resolved Core 6.1.19 / pioarduino 55.03.311 / Arduino 3.3.11. Both reported ESP32-S3-DevKitC-1-N8 and IDF 5.5.5 in the ELF checks. At each revision both crossed pairings were rejected on `frameworkVersion` alone. All identity queries emitted zero sensor bytes. The host fixture supplied its own firmware revision `abc123`. [Board entry](../../examples/01_basic_bringup_cli/src/main.cpp) · [Host composition](../../test/native/machine_parity.cpp)
+
+**TX shifter.** The production adapter linked against simulated UART registers accepted all eight real-time request bytes on each SKU. With the FIFO empty and the shifter busy, `job status` answered, DE stayed high and the deadline returned `TIMEOUT` with one transfer, eight accepted bytes and settlement required. A second read returned `BUS_BUSY`. Confirmed idle released DE. The owner discarded the late reply before admitting a second transfer. An external copy of the adapter with a FIFO-only drain predicate failed the busy-shifter check on both SKUs (exit 8). The production predicate passed both reruns. [Drain predicate](../../examples/01_basic_bringup_cli/src/ArduinoBus.cpp) · [Recovery](../../examples/common/Scheduler.cpp)
+
+**Independent review.** Three fresh parallel reviewers covered all six assignments. The source reviewer checked requirements and scope against both retained ELF identities and both crossed replays. The transport reviewer checked correctness and edge cases with the failed drain and busy TX and RX shifters. The test reviewer checked coverage against the 20 operation rows and six published exchanges, and verified that both renderers reuse the board application. The lead reproduced the identity comparisons, port cases and matrix. No production defect or test correction was identified.
+
+**Reproduction.** The builds and native suites used the phase-a commands on clean `38b6d15` with a fresh output directory. From the repository root, use the commands below to check the retained images and rerun the drain challenge. Use a new output directory for subsequent builds.
+
+```powershell
+$a = 'C:/esp/build/sen059x-loop/20A-a-090704'
+$d = 'C:/esp/build/sen059x-loop/20A-b-091536'
+& C:/pio/penv/Scripts/python.exe -B "$d/check-elf.py" 70b2159 $a "$d/baseline-extract"
+& C:/pio/penv/Scripts/python.exe -B "$d/check-elf.py" 38b6d15
+python -X utf8 -B "$d/compare.py"
+& "$d/adapter/check.ps1"
+& "$d/adapter/run.exe" tx-deadline SEN0591
+& "$d/adapter/run.exe" tx-deadline SEN0592
+python -X utf8 -B "$d/mutate-drain.py"
+```
+
+`comparison.log`, `{primary,peer}-host.txt`, `sha256.txt`, `tx-SEN059{1,2}.log` and `mutation.log` retain the observations. Release CTest passed 33/33. The Arduino transcript passed 12 reads, eight addressed writes and eight send-only pairs per SKU and framework identity. Shared console parity passed 40 addressed and 16 isolated pairs (`native-2.log` through `native-4.log`). The pin, swapped Core, signed baud rejection, wrong echo register, busy RX and send-only challenges passed. Offline checks passed 40 Python tests, 30 snapshot hashes, probe self-test, version and promptset checks.
+
+Phase c will independently review the original ranges and this evidence on the integrated checkout. Physical timing, echo, block response and coherence, output-mode effects, baud-change ACK rate and persistence remain open for each SKU.
