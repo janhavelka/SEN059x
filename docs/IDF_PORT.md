@@ -6,6 +6,28 @@ It links the addressed FC03 codec, request context and diagnostics. FieldCore-no
 UART, GPIO and timing on a shared RS485 bus.
 [Component registration](../CMakeLists.txt) · [RS485 architecture](ARCHITECTURE.md)
 
+## Native ESP32-S3 console
+
+Build the [native application](../examples/espidf_basic/) with ESP-IDF 5.5.5.
+Its serial monitor uses the DevKitC-1 UART0 bridge (TX43/RX44) at 115200.
+The application reserves that UART for the shared human and machine console.
+UART2 connects to the sensor through a 3.3 V logic transceiver with DE and
+/RE tied together. RX16, TX17 and DE4 are the defaults. Pass
+`-D SEN059X_RX_GPIO=<pin>`, `-D SEN059X_TX_GPIO=<pin>` or
+`-D SEN059X_DE_GPIO=<pin>` to `idf.py` to override them.
+
+```sh
+idf.py -C examples/espidf_basic -B build-cli set-target esp32s3 build
+```
+
+Power the selected sensor before starting the application. The scheduler
+reserves the first second for sensor startup and requires explicit SKU
+selection. The adapter owns the UART2 FIFO and samples its receiver state,
+sticky error flags and TX shifter. An ordinary buffered read provides no
+per-byte timestamps or proof that a matching FC06 came from the device.
+A timed-out transfer can keep the bus busy until a qualified late frame
+settles it. Partial TX requires external recovery. [Hardware ratings](reference/hardware.md)
+
 ## Build the package consumer
 
 From the repository root, prepare a new or empty directory with

@@ -101,6 +101,11 @@ target_include_directories(arduino_application PRIVATE ../../examples/01_basic_b
 target_link_libraries(arduino_application PRIVATE human_console)
 add_test(NAME arduino_application COMMAND arduino_application)
 
+add_executable(idf_port test_idf_port.cpp ../../examples/espidf_basic/main/IdfBus.cpp)
+target_include_directories(idf_port PRIVATE ../../examples/espidf_basic/main)
+target_link_libraries(idf_port PRIVATE human_console)
+add_test(NAME idf_port COMMAND idf_port)
+
 add_executable(test_human_console test_human_console.cpp)
 target_link_libraries(test_human_console PRIVATE human_console)
 add_test(NAME human_console COMMAND test_human_console)
