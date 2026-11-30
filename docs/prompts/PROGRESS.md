@@ -29,7 +29,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 18A | `cli-audit` | Complete |
 | 19 | `arduino-primary` | Complete |
 | 20 | `arduino-example` | Complete |
-| 20A | `arduino-audit` | In progress |
+| 20A | `arduino-audit` | Complete |
 | 21 | `idf-port` | Planned |
 | 22 | `idf-example` | Planned |
 | 22A | `idf-audit` | Planned |
@@ -2094,3 +2094,24 @@ Three fresh reviewers examined the original ranges for 19 (`9a83fc3d..4afbc38f`)
 The phase-a build, CTest and transcript commands passed. `native-3.log` records 33/33 Release tests. `native-4.log` and `native-5.log` retain the Arduino and shared-console transcripts, including the latter's 40 addressed and 16 isolated pairs. For this run, the identity checks used `check-elf.py 367cb94` and `compare.py 367cb94` in the fresh directory, with the phase-a ELF extraction in `baseline-extract/`. The adapter ran `default`, `busy`, `vendor` and `tx-deadline` on each SKU. `ports-1.log` through `ports-10.log`, `baud-1.log`, `pins-1.log`, `swap-1.log` and `echo-1.log` retain the port and negative results. The offline checks passed 40 Python tests, 30 snapshot hashes, the probe self-test, generated versions and promptset validation.
 
 No in-scope defect or unexpected change was confirmed. Phase d owns final acceptance on the next wrapper commit. For both SEN0591 and SEN0592, physical DE timing, echo, raw block response and coherence, output-mode effects, baud-change acknowledgement rate and power-cycle persistence remain unobserved.
+
+### 20A — Arduino audit acceptance
+
+`arduino-audit` passed on clean `c9aeacfacf681d68ed4e73bcddedd7115885dfd5`. The wrapper verified this SHA on `origin/main`. Original 19 spans `9a83fc3d..4afbc38f` and original 20 spans `4afbc38f..70b2159`. The intervening audit commits changed only this ledger. Both CI jobs, `verify` and `idf-consumer`, passed on the tested SHA. [CI run 46384494802](https://github.com/janhavelka/SEN059x/actions/runs/46384494802)
+
+**Firmware links.** Four fresh ESP32-S3 builds passed in `C:/esp/build/sen059x-loop/20A-d-094555/`. Both consoles linked the same 23 project objects and reported clean `c9aeacf` with IDF 5.5.5. The root and nested read-only probes both linked in the primary toolchain.
+
+| Console environment | PlatformIO Core / platform / Arduino | Final ELF SHA-256 |
+| --- | --- | --- |
+| `sen059x-cli-esp32s3` | 6.2.0 / 8.0.0 / 3.3.12 | `5395494F5AEBB4F70CB13B864353859D4287424092012C5C9A1F8C48CEC477C2` |
+| `sen059x-cli-fieldcore-esp32s3` | 6.1.19 / 55.03.311 / 3.3.11 | `A035CD32D968C692A16E522B0849E261059E474B9172A65C7C063CA780B235A9` |
+
+**Independent review and host replay.** Three fresh reviewers checked the original diffs and the integrated application. The lead reproduced the following results. No in-scope defect required a correction.
+
+- **Requirements and scope.** The `read realtime` command reached the public measurement builder and UART2 through the same application and command registry in both builds. Human `ver`, machine `session` and machine `ver` agreed with the corresponding ELF on framework, framework version, target and board, with zero sensor TX. The host revision was `abc123`. Both crossed ELF comparisons detected the framework-version mismatch, and both swapped Core executables failed preflight.
+- **Transport correctness and edge cases.** On each SKU the simulated UART accepted eight bytes, then stalled with an empty FIFO and busy shifter. The console answered a passive query and reported timeout with DE high. The owner admitted the next transfer only after drain and late-reply settlement. The FIFO-only mutation failed on both SKUs. Failed drain, RX overflow, a trailing byte, send-only turnaround and signed baud rejection (−311) passed. Two legal GPIO overrides compiled and seven invalid ones failed before TX.
+- **Tests and simplicity.** Both renderers used the board application's service loop against 20 independent operation rows and six manufacturer vectors. Each SKU under each framework identity passed 12 reads, eight addressed writes with readback and eight send-only pairs. Short and overlong raw replies were rejected, and the cached temperature survived without query TX. The wrong echo register failed as expected. Shared-console replay passed 40 addressed and 16 isolated pairs.
+
+`commands.txt` in the evidence directory maps the exact reruns to their logs. `sha256.txt` identifies all four ELF/BIN pairs, `elf.log` and `comparison.log` record firmware identity checks, and `native-4.log` and `native-5.log` retain the host transcripts. Release CTest passed 33/33. All 40 offline Python tests, 30 reference hashes, probe self-test, generated-version and promptset checks passed.
+
+Neither SKU was exercised on a board. Physical DE timing, echo, raw block response and coherence, output-mode effects, baud-change acknowledgement rate and power-cycle persistence remain open separately for SEN0591 and SEN0592. The next ready prompt is 21, the native ESP-IDF port.
