@@ -6,49 +6,16 @@
 
 #include "ConsoleApplication.h"
 #include "IdfBus.h"
-#include "IdfUart.h"
-#include "SchedulerFixture.h"
+#include "IdfTestUart.h"
 
 namespace {
 using namespace SEN059x;
 using namespace SEN059x::example;
-using Bytes = std::vector<std::uint8_t>;
+using namespace idf_test;
 
 // Manufacturer example 2, address 1, realtime distance register 0x0101.
 const Bytes REQUEST{1, 3, 1, 1, 0, 1, 0xD4, 0x36};
 const Bytes REPLY{1, 3, 2, 2, 0xEF, 0xF8, 0xA8};
-
-struct Uart {
-  std::uint64_t time = 4200000;
-  std::uint32_t baud = 0;
-  bool de = false;
-  bool idle = true;
-  std::size_t txSpace = 8;
-  std::vector<Bytes> writes;
-  Bytes rx;
-  bool rxBusy = false;
-  std::uint32_t faults = 0;
-  bool overflow = false;
-  int baudError = 0;
-  int drainError = 0;
-};
-Uart uart;
-
-struct Monitor : ConsoleStream {
-  std::string input;
-  std::size_t cursor = 0;
-  std::string output;
-  std::size_t credit = 17;
-  int read() override {
-    return cursor < input.size() ? static_cast<unsigned char>(input[cursor++]) : -1;
-  }
-  std::size_t write(const char* bytes, std::size_t length) override {
-    CHECK(length <= 64);
-    const auto count = std::min(credit, length);
-    output.append(bytes, count);
-    return count;
-  }
-};
 
 struct Firmware {
   IdfBus bus;
@@ -268,69 +235,6 @@ void failedDrain(const std::string& sku) {
 }
 
 }  // namespace
-
-namespace SEN059x::example::idf_uart {
-
-Status begin() {
-  CHECK(!uart.de);
-  uart.baud = 115200;
-  return Ok();
-}
-
-std::uint64_t nowUs() {
-  return uart.time;
-}
-
-Status setBaud(std::uint32_t baud) {
-  CHECK(!uart.de);
-  if (uart.baudError) {
-    return {Err::IO, uart.baudError, "injected baud failure"};
-  }
-  uart.baud = baud;
-  return Ok();
-}
-
-void setDirection(bool transmit) {
-  // A zero-byte TX may release DE immediately. Any accepted byte must physically drain first.
-  CHECK(transmit || uart.idle);
-  uart.de = transmit;
-}
-
-std::size_t writeFifo(const std::uint8_t* bytes, std::size_t count) {
-  CHECK(uart.de && count <= 8);
-  const auto accepted = std::min(uart.txSpace, count);
-  uart.writes.emplace_back(bytes, bytes + accepted);
-  // Bytes promptly leave the FIFO. The shifter stays busy until the test signals idle.
-  uart.idle = accepted == 0;
-  return accepted;
-}
-
-Status txDrained(bool& idle) {
-  idle = uart.idle;
-  if (uart.drainError) {
-    return {Err::IO, uart.drainError, "injected drain failure"};
-  }
-  return Ok();
-}
-
-Receiver receiver() {
-  return {uart.rx.size(), uart.rxBusy, uart.faults, uart.overflow};
-}
-
-void readFifo(std::uint8_t* dst, std::size_t copied, std::size_t total) {
-  CHECK(copied <= total && total <= uart.rx.size());
-  std::copy_n(uart.rx.begin(), copied, dst);
-  uart.rx.erase(uart.rx.begin(), uart.rx.begin() + total);
-}
-
-void clearErrors(std::uint32_t mask) {
-  uart.faults &= ~mask;
-  if (mask & 16) {
-    uart.overflow = false;
-  }
-}
-
-}  // namespace SEN059x::example::idf_uart
 
 int main() {
   for (const std::string sku : {"SEN0591", "SEN0592"}) {

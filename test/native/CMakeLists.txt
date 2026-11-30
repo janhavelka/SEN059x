@@ -101,9 +101,11 @@ target_include_directories(arduino_application PRIVATE ../../examples/01_basic_b
 target_link_libraries(arduino_application PRIVATE human_console)
 add_test(NAME arduino_application COMMAND arduino_application)
 
-add_executable(idf_port test_idf_port.cpp ../../examples/espidf_basic/main/IdfBus.cpp)
-target_include_directories(idf_port PRIVATE ../../examples/espidf_basic/main)
-target_link_libraries(idf_port PRIVATE human_console)
+add_library(idf_test_uart STATIC IdfTestUart.cpp ../../examples/espidf_basic/main/IdfBus.cpp)
+target_include_directories(idf_test_uart PUBLIC ../../examples/espidf_basic/main)
+target_link_libraries(idf_test_uart PUBLIC human_console)
+add_executable(idf_port test_idf_port.cpp)
+target_link_libraries(idf_port PRIVATE idf_test_uart)
 add_test(NAME idf_port COMMAND idf_port)
 
 add_executable(test_human_console test_human_console.cpp)
@@ -123,6 +125,11 @@ add_test(NAME human_terminal_input COMMAND ${CMAKE_COMMAND}
   -DTERMINAL=$<TARGET_FILE:human_terminal> -P ${CMAKE_CURRENT_SOURCE_DIR}/test_terminal_input.cmake)
 
 find_package(Python3 REQUIRED COMPONENTS Interpreter)
+add_executable(idf_monitor idf_monitor.cpp)
+target_link_libraries(idf_monitor PRIVATE idf_test_uart)
+add_test(NAME idf_parity COMMAND ${Python3_EXECUTABLE}
+  ${CMAKE_CURRENT_SOURCE_DIR}/test_idf_parity.py $<TARGET_FILE:idf_monitor>)
+
 add_executable(machine_parity machine_parity.cpp)
 target_include_directories(machine_parity PRIVATE ../../examples/01_basic_bringup_cli/src)
 target_link_libraries(machine_parity PRIVATE human_console)

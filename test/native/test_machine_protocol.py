@@ -143,7 +143,7 @@ class Script:
         return reply
 
 
-def replay_row(executable, row, golden, model, vendor, transcript, *, clock_start_ms=0):
+def replay_row(executable, row, golden, model, vendor, transcript, *, clock_start_ms=0, reply_delay_ms=10):
     write = row["function"] == "FC06"
     register, word = (int(row[key], 0) for key in ("register", "word"))
     frame = request(255 if vendor else 1, 6 if write else 3, register, word if write else 1)
@@ -189,13 +189,16 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
             verification = script.reply(read_reply(address, word))
             lookup = script.command("result 2")
         else:
-            terminal = script.reply(reply)
+            response = terminal = script.reply(reply)
             if write:
                 terminal = script.reply(read_reply(address, word))
         script.run(transcript)
         assert script.tx == expected_tx, (model, command, expected_tx, script.tx)
+        assert script.tx_at[live] == [(115200, frame)]
         if write:
             assert not script.tx_at[preview] and not script.tx_at[refused]
+            readback = verify if vendor else response
+            assert script.tx_at[readback] == [expected_tx[-1]]
         if vendor:
             assert not script.tx_at[lookup]
         count = 2 if write and not vendor else 1
@@ -243,7 +246,7 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
             assert sample["value"] == (word / 10 if kind == "temperature" else word)
             assert sample["unit"] == {"temperature": "degC", "echo": "us"}.get(kind, "mm")
             assert sample["sampleGeneration"] > 0 and sample["bindingGeneration"] > 0
-            assert sample["observationMs"] == clock_start_ms + 10 and sample["ageMs"] == 0 and sample["quality"]
+            assert sample["observationMs"] == clock_start_ms + reply_delay_ms and sample["ageMs"] == 0 and sample["quality"]
             assert sample["valid"] is True and sample["fresh"] is True
         else:
             assert result["cmd"] == "config read" and data["raw"] == word
