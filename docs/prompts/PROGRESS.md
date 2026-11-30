@@ -30,7 +30,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 19 | `arduino-primary` | Complete |
 | 20 | `arduino-example` | Complete |
 | 20A | `arduino-audit` | Complete |
-| 21 | `idf-port` | In progress |
+| 21 | `idf-port` | Complete |
 | 22 | `idf-example` | Planned |
 | 22A | `idf-audit` | Planned |
 | 23 | `runner-client` | Planned |
@@ -2186,3 +2186,11 @@ Two fresh reviewers inspected the phase-b implementation from `b7cc9d2a3c56ee956
 The transport reviewer injected two-byte TX and the lead injected three-byte TX on each SKU. DE held until physical idle in the simulated UART. The terminal reported IO and the partial request blocked subsequent admission. With all eight bytes accepted and the shifter still busy at deadline, the terminal reported TIMEOUT with DE high. After idle, DE dropped and the next request remained blocked until a qualified late frame settled the exchange without publishing a sample. Substituting FIFO-empty for physical idle failed all four SKU/fault cases in each challenge. Startup also preserved an occupied port's asserted DE and returned native detail 259.
 
 The final local checks cover the two corrected files on `fd56845`. Release CTest passed 34/34, offline Python 40/40, snapshots 30/30 and the archive check 32/32. The probe self-test, version, promptset and clang-format checks passed. Both ESP-IDF 5.5.5 projects linked for ESP32-S3. The clean implementation console ELF SHA-256 was `6f3876ad17234f1e601f9d79f303fd80d501673ba816d964c34efbe0f0560643`. With the fixes the console ELF was `538a045dfb188066d17a042ccf7b2444400b6ee0dd924765f2d945d3b55b4009` and the installed consumer was `4b17ac43bf86704a18ced3cef5296133800fa8d666a8ff7b7f3ed9069c086ccd`. Commands, symbol inventories, reproductions and reviewer results are in `C:/esp/build/sen059x-loop/21-c-102204/`. Phase d verifies CI and the clean link on the wrapper's correction commit. The per-SKU hardware observations listed in phase b remain open.
+
+### 21 — Native port software acceptance, phase d
+
+The wrapper synchronized `3b779d2d2a080b9e7abb26f0ecad50733ff239ba`. Its three changed files matched the phase-c checksums. Both ESP-IDF 5.5.5 projects built for ESP32-S3 before any ledger edit. The console ELF reported `3b779d2` and `clean`. Its map and symbols confirmed one portable component, all nine shared sources, `app_main`, both dispatchers, the scheduler and the UART2 drain implementation. The installed consumer linked its twelve archived core sources. Console ELF SHA-256 was `42946f358eef189b5dbcfa6b29c9a99a9f62cb097d6f5fac1ab34957ad87992f`. Consumer ELF SHA-256 was `4b17ac43bf86704a18ced3cef5296133800fa8d666a8ff7b7f3ed9069c086ccd`. [Native entry point](../../examples/espidf_basic/main/main.cpp) · [SDK build commands and wiring](../IDF_PORT.md)
+
+On each simulated SKU, a damaged console terminator sent zero sensor bytes. A clean command after resynchronization sent the expected eight. Short TX and drain timeout produced the expected terminal, DE state and next-admission decision. The FIFO-only mutation failed all four cases. An occupied port retained asserted DE and reported native detail 259. All nine GPIO override cases, the focused port fixture, full Release CTest (34/34), offline Python (40/40), reference snapshots (30/30), probe self-test, version, promptset and archive checks (32 entries) passed. Commands and logs are in `C:/esp/build/sen059x-loop/21-d-103122/`. Physical DE timing, echo, raw block response and coherence, output-mode effects, baud acknowledgements and persistence still require observations on SEN0591 and SEN0592 individually.
+
+Both CI jobs passed on the tested SHA. This closes the `idf-port` software handoff for prompt 22. [CI run 46391314211](https://github.com/janhavelka/SEN059x/actions/runs/46391314211)
