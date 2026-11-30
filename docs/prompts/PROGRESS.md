@@ -31,7 +31,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 20 | `arduino-example` | Complete |
 | 20A | `arduino-audit` | Complete |
 | 21 | `idf-port` | Complete |
-| 22 | `idf-example` | Planned |
+| 22 | `idf-example` | In progress |
 | 22A | `idf-audit` | Planned |
 | 23 | `runner-client` | Planned |
 | 24 | `runner-evidence` | Planned |
@@ -2194,3 +2194,35 @@ The wrapper synchronized `3b779d2d2a080b9e7abb26f0ecad50733ff239ba`. Its three c
 On each simulated SKU, a damaged console terminator sent zero sensor bytes. A clean command after resynchronization sent the expected eight. Short TX and drain timeout produced the expected terminal, DE state and next-admission decision. The FIFO-only mutation failed all four cases. An occupied port retained asserted DE and reported native detail 259. All nine GPIO override cases, the focused port fixture, full Release CTest (34/34), offline Python (40/40), reference snapshots (30/30), probe self-test, version, promptset and archive checks (32 entries) passed. Commands and logs are in `C:/esp/build/sen059x-loop/21-d-103122/`. Physical DE timing, echo, raw block response and coherence, output-mode effects, baud acknowledgements and persistence still require observations on SEN0591 and SEN0592 individually.
 
 Both CI jobs passed on the tested SHA. This closes the `idf-port` software handoff for prompt 22. [CI run 46391314211](https://github.com/janhavelka/SEN059x/actions/runs/46391314211)
+
+### 22 — Native example and operator path, phase a
+
+The wrapper synchronized `main` and `origin/main` at `6b17c077c20bc4891b5a8b8b2aaf7633b7e4dd45`. The tree was clean. Compared with the tested port at `3b779d2d2a080b9e7abb26f0ecad50733ff239ba`, the only change was the prompt 21 acceptance entry in this ledger. The `idf-port` handoff supplies the UART2 adapter and shared console pump. Prompt 22 owns the native composition tests, renamed and alternate-pin build evidence, and the example's operator README. [Prompt 22](22-esp-idf-example.md) · [Baseline CI run 46392223125](https://github.com/janhavelka/SEN059x/actions/runs/46392223125)
+
+**What an operator reaches.** On the DevKitC-1 UART0 bridge at 115200 8N1, `Monitor::read` supplies bytes to the instance of `ConsoleApplication<IdfBus>` constructed by `app_main`. Each service turn polls the bus and scheduler and feeds up to 32 input bytes to `HumanConsole::feed`. A completed plain command goes to `dispatch`, and an `@` request goes to `machineLine`. Both use the same scheduler and UART2. The checked-in `idf_port` fixture drives this composition with a scripted clock, monitor and UART hooks. On each SKU it covers the published 751 mm reply, all eight *local* baud settings, failed port calls, short TX, stalled drain/output, RX faults, threshold write/readback and ambiguous echo. The existing full matrix executes on a shared fixture and the Arduino application. [Native entry](../../examples/espidf_basic/main/main.cpp) · [Input pump](../../examples/common/ConsoleApplication.h) · [Native fixture](../../test/native/test_idf_port.cpp) · [Arduino replay](../../test/native/test_arduino_parity.py)
+
+| Independent review | Result verified by the lead |
+| --- | --- |
+| Requirements coverage, scope and simplicity | The component shim includes the root registration, following the pinned SHZK example. A reviewer built an export of the exact revision under `22ar/alternate-name`. The SDK discovered `sen059x` once. The compilation database and CMake cache show RX6/TX7/DE5 for the alternate build. The map contains both codec objects from the same archive. The ELF identifies the exported checkout revision as unknown. The native example has no operator README. [Peer shim](https://github.com/janhavelka/SHZK-PT/blob/59d76c502a90bef8038ced2b72a2d50df98184e9/examples/common/components/shzk_pt/CMakeLists.txt) · [Peer caller](https://github.com/janhavelka/SHZK-PT/blob/59d76c502a90bef8038ced2b72a2d50df98184e9/examples/espidf_basic/main/main.cpp) |
+| Correctness, edge cases and tests | A second reviewer exercised polarity, threshold and UART-unit writes on both SKUs in both renderers. All 36 cases passed. A preview produced zero TX. FC06 exception 3 stopped after one transfer. FC06 acknowledgement followed by FC03 exception 2 preserved the previous observation as historical and unconfirmed. Matching FC03 established trust. Passive settings added zero traffic. |
+
+The lead separately injected `readregs 0x0100 3` and `readregs 0x0205 2` through the native fixture on each SKU. The three-word reply returned `[754,751,305]` in order with 11 received bytes and a 1035 ms budget. The five-byte exception to the two-word request returned `EXCEPTION`, detail 2, null words and a 105 ms budget. Each case sent exactly one FC03, including after a further two seconds of simulated time. The initially empty typed sample and settings projections stayed unchanged. Checked-in coverage still needs the seeded-cache, malformed and silent cases and both renderers.
+
+**Build and replay receipts.** The default console and separately installed consumer linked on ESP-IDF 5.5.5 for ESP32-S3. The console compiled twelve root and nine shared sources once each. The installed consumer compiled its twelve archived core sources. The default console ELF SHA-256 was `c0ea511069c0067154a4fcac1e71579372354586570c843a4b3265034fe5cecc`, the renamed/alternate-pin ELF was `1d6ae0195a8bb773294499fd874ca1cd6afa6f07c5d14d92f31afe5f972c2b4c`, and the installed consumer ELF was `4b17ac43bf86704a18ced3cef5296133800fa8d666a8ff7b7f3ed9069c086ccd`. Focused `idf_port` and full Release CTest passed (34/34). Under `C:/esp/build/sen059x-loop/`, see `22-a-105203/` for default SDK/host logs, `links.log`, `check-raw.py` and per-SKU raw transcripts, `22ar/{commands.txt,check.py,check.log}` for the relocated build and `22-a-reject/{challenge.cpp,transcript.log,check.py}` for the conditional-device results.
+
+**Phase b entry and acceptance.** Start with a scriptable native fixture using the production pump and `IdfBus`. Reuse the independent CSV/golden-frame expectations. Register a focused CTest named `idf_parity`. Retain human and machine results per SKU for 20 addressed and eight isolated operations (112 renderer cases across both SKUs). Assert zero-TX previews, exact FC06 and separate FC03 at the intended endpoint, both address policies including restoration from 254, all eight *device* baud transitions, send-only uncertainty and later independent verification. Exercise port failure, valid exceptions and rejected readback. For raw operations inspect ordered words or explicit failure, finite deadline, RX count, one TX and unchanged seeded settings and measurement generations. [Operation matrix](OPERATIONS.csv) · [Console contract](CLI_CONTRACT.md)
+
+Add `examples/espidf_basic/README.md` with the UART bridge connector, ROM/bootloader versus application output, 8N1 settings, sensor power and pin selection, and `idf.py -C examples/espidf_basic -B build-cli -p <PORT> monitor`. Walk both SKU limits and all registers/keys through read, preview, confirmation, extended-address restoration and explicit verification after an isolated vendor send. Link the distinct installed-consumer instructions in [IDF_PORT](../IDF_PORT.md). Per-SKU electrical timing, local echo, physical multi-word response/coherence, mode effects, baud acknowledgements and persistence still require bench evidence.
+
+Run the following from the repository root, using fresh output directories for relocated sources. The two SDK builds below reuse the verified prompt 21 lane. Repeat the renamed export and override against the final code SHA using the commands in `22ar/commands.txt` and inspect its map, compilation database and target configuration. Keep transcripts by SKU and fixture. Phase c repeats the independent resolver and rejecting-device challenges on the integrated changes. Phase d checks full Release CTest, offline Python discovery, probe self-test, reference snapshots, version, package and promptset, both SDK links and CI on the exact final code commit. [Verification commands](VERIFICATION.md)
+
+```powershell
+$lane = 'C:/esp/build/sen059x-loop/21-idf'
+cmake -S test/native -B .pio/sen059x-native -DCMAKE_BUILD_TYPE=Release
+cmake --build .pio/sen059x-native --config Release --parallel 8
+ctest --test-dir .pio/sen059x-native -C Release -R '^idf_parity$' --output-on-failure --no-tests=error
+ctest --test-dir .pio/sen059x-native -C Release -R '^idf_port$' --output-on-failure --no-tests=error
+ctest --test-dir .pio/sen059x-native -C Release --output-on-failure --no-tests=error
+C:\esp\idf.cmd 5.5.5 --no-ccache -C examples/espidf_basic -B "$lane/cli" -D IDF_TARGET=esp32s3 build
+C:\esp\idf.cmd 5.5.5 --no-ccache -C "$lane/consumer" -B "$lane/package" -D IDF_TARGET=esp32s3 build
+```
