@@ -29,7 +29,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 18A | `cli-audit` | Complete |
 | 19 | `arduino-primary` | Complete |
 | 20 | `arduino-example` | Complete |
-| 20A | `arduino-audit` | Planned |
+| 20A | `arduino-audit` | In progress |
 | 21 | `idf-port` | Planned |
 | 22 | `idf-example` | Planned |
 | 22A | `idf-audit` | Planned |
@@ -1983,3 +1983,61 @@ Prompt 20 produced `arduino-example`. The stage started at `20a9a4712d864dfd5db1
 - **Negative and offline checks.** The phase-c swap and baud commands passed again. Both swapped Core lanes failed version validation. On both SKUs the simulated UART rejection kept `IO detail -311`, address 17, the selected and applied 9600 baud rate, idle DE and zero TX. Retrying after clearing the fault succeeded. The promptset, version and probe self-test checks passed, along with 40 Python tests and 30 bundled snapshots. Final local logs are in `C:/esp/build/sen059x-loop/20d-005203/`.
 
 Prompt 20A can audit stages 19 and 20 together. For each of SEN0591 and SEN0592, raw block response and coherence, physical DE timing, echo, output-mode effects, baud-change acknowledgement rate and power-cycle persistence remain open for bench verification.
+
+### 20A — Arduino audit baseline, phase a
+
+The audit starts on clean `main` at `70b215937e79c6b7cdeeb0c6bd0a659702903257`. The wrapper verified equality with `origin/main` at 00:54:35 on November 30. Dispatch CI passed on this SHA. Its workflow builds the primary console, both probes and the packaged IDF consumer. The peer console has its own local build receipt below. [Checkpoint](20A-audit-arduino-example.md) · [CI run 46325830039](https://github.com/janhavelka/SEN059x/actions/runs/46325830039)
+
+| Original and input to 20A | Exact range inspected, start to completion | Implementation and acceptance |
+| --- | --- | --- |
+| [19](19-arduino-port.md) · `arduino-primary` | `9a83fc3d7c2883063f283d6f5271dc1e6ddc7ecb..4afbc38f08186fc33c26d20cddfe3ccc021ee949` | The primary console, pin configuration and startup gate landed in `a090285`. Acceptance on `f30bbfa` includes the RX shifter and frame-closure fix. Only the ledger changed through completion. |
+| [20](20-arduino-peer-parity.md) · `arduino-example` | `4afbc38f08186fc33c26d20cddfe3ccc021ee949..70b215937e79c6b7cdeeb0c6bd0a659702903257` | `20a9a47` recorded the primary baseline. `a6993a3` added the peer profile, application replay and operator walkthrough. Review and acceptance at `13b5a57` and the completion commit changed only the ledger. All four original console ELF/BIN hashes still match the stage 20 manifest. |
+
+Three fresh read-only reviewers examined the two diffs in parallel. The lead traced the command path, reran the challenges and checked the linked artifacts at the starting SHA. No in-scope defect was confirmed in this baseline.
+
+| Reviewer and assignments | Evidence checked |
+| --- | --- |
+| Source selection — requirements coverage and scope | Both profiles compiled the same 23 project objects. In each ELF, `setup` constructs the application and `loop` services it. A monitor `read realtime` goes from `Serial` through `ArduinoApplication::service`, the shared command registry, scheduler and exchange to the Serial2 FIFO. The injected request was `01 03 01 01 00 01 D4 36`, and the published reply yielded 751 mm. The walkthrough covers all 28 addressed and send-only commands. The unchanged probe sketch shares the primary pins. SHZK-PT at `59d76c5` supplies the primary build and serial caller. FieldCore at `eccdbdcc` supplies the peer locator used in its generated profile. [Entry point](../../examples/01_basic_bringup_cli/src/main.cpp) · [Registry](../../examples/common/HumanCommands.cpp) · [Operator walkthrough](../../examples/01_basic_bringup_cli/README.md) |
+| UART transport — correctness and edge cases | Startup, monitor attach and an early read produced zero TX. After eight accepted bytes, the console answered a passive query and the deadline stayed effective. DE remained asserted until the FIFO and shifter were idle, including after drain failure. The production adapter with simulated registers rejected a trailing byte and waited for silence after incidental send-only RX. Both SKUs retained address 17, applied 9600 baud, idle DE and zero TX after a rejected 19200 baud request with signed detail −311. Two legal GPIO overrides compiled, the disassembly retained RX14/TX15/DE7, and all seven invalid overrides failed compilation. [Adapter](../../examples/01_basic_bringup_cli/src/ArduinoBus.cpp) · [Exchange](../../examples/common/Exchange.cpp) · [Application tests](../../test/native/test_arduino_application.cpp) |
+| Operation replay — tests and code simplicity | Both renderers use the board application's input and service loop with injected peripherals. All 20 operation rows and six manufacturer vectors are independent of production dispatch. Each SKU under each simulated framework identity passed 12 reads, eight addressed writes with readback and eight send-only pairs, plus cache, endpoint and raw block length checks. Changing only the expected echo register to `0x010B` made replay reject `01 03 01 0A 00 01 A5 F4` against `01 03 01 0B 00 01 F4 34`. The original case passed before and after. No second command registry or framework dependency in the public core was found. [Operation rows](OPERATIONS.csv) · [Manufacturer vectors](../reference/protocol/modbus_vectors.csv) · [Replay](../../test/native/test_arduino_parity.py) |
+
+**Build and test receipts.** From the repository root, the commands below ran on the starting SHA. `$d` holds the baseline evidence. The build helpers run the [verification commands](VERIFICATION.md#arduino-esp32-s3), including each package list, with separate Core and package directories for the two profiles. For a subsequent revision, copy the helpers to a fresh output directory and pass its expected short SHA to the ELF check.
+
+```powershell
+$d = 'C:/esp/build/sen059x-loop/20A-a-090704'
+$env:UV_OFFLINE = '1'
+$env:UV_LINK_MODE = 'copy'
+python -X utf8 -B "$d/build.py" primary
+python -X utf8 -B "$d/build.py" peer
+python -X utf8 -B "$d/probe-build.py" root nested
+& C:/pio/penv/Scripts/python.exe -B "$d/check-elf.py" 70b2159
+cmake --build .pio/sen059x-native --config Release --parallel 8
+ctest --test-dir .pio/sen059x-native -C Release --output-on-failure --no-tests=error
+python -X utf8 -B test/native/test_arduino_parity.py .pio/sen059x-native/machine_parity.exe --transcript
+python -X utf8 -B test/native/test_machine_protocol.py .pio/sen059x-native/machine_parity.exe .pio/sen059x-native/human_terminal.exe --transcript
+```
+
+| Fresh ESP32-S3 link | Resolved Core / platform / Arduino | ELF and BIN directory beneath `$d` |
+| --- | --- | --- |
+| Primary CLI | 6.2.0 / 8.0.0 / 3.3.12 | `primary/build/sen059x-cli-esp32s3/` |
+| FieldCore CLI | 6.1.19 / 55.03.311 (resolver 55.3.311) / 3.3.11 | `peer/build/sen059x-cli-fieldcore-esp32s3/` |
+| Root probe | Same primary pins | `root/esp32-s3-devkitc-1/` |
+| Nested probe | Same primary pins | `nested/esp32-s3-devkitc-1/` |
+
+Both console ELFs identify clean `70b2159`, ESP32-S3-DevKitC-1-N8 and IDF 5.5.5. `elf.log`, `project-objects.txt`, each lane's `packages.txt`, `{root,nested}-packages.txt` and `sha256.txt` identify the four builds and eight artifacts. Host results are separate in `ctest.log` (33/33), `arduino-parity.log` (four SKU/framework combinations) and `console-parity.log` (40 addressed and 16 isolated human/machine pairs).
+
+The six port and build challenges below passed in order. Each transcript is `challenges-1.log` through `challenges-6.log`. The swapped Core challenge rejected both mismatches in preflight. The independent echo-register challenge is `echo-check.log`.
+
+```powershell
+& "$d/adapter/check.ps1"
+& "$d/adapter/run.exe" busy
+& "$d/adapter/run.exe" vendor
+& "$d/baud/check.ps1"
+python -X utf8 -B "$d/swap/swap.py"
+python -X utf8 -B "$d/pins/pin_checks.py"
+python -X utf8 -B "$d/echo-check.py"
+```
+
+**Next slice and final gates.** In phase b, compare the framework, version, board and target from each ELF with the human and machine replay fields (the host fixture supplies its own Git revision), then challenge the comparison with the other lane's framework identity. Retain the matching and mismatched results alongside the per-image hashes. Use the register fixture to challenge a busy TX shifter after FIFO acceptance through the same application. Reproduce any discrepancy before correcting code or tests. Phase c independently rechecks the original range plus subsequent changes. Final acceptance repeats the four links, ELF checks, both transcript commands and port challenges on the integrated code, with exact-SHA CI for any substantive correction. The baseline also passed 40 Python tests, 30 snapshot hashes, probe self-test, generated-version and promptset checks (`offline-1.log` through `offline-5.log`).
+
+For both SEN0591 and SEN0592, raw block response and coherence, physical DE timing, echo, output-mode effects, baud-change ACK rate and power-cycle persistence still need bench evidence.
