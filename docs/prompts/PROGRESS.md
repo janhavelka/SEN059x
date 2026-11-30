@@ -31,7 +31,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 20 | `arduino-example` | Complete |
 | 20A | `arduino-audit` | Complete |
 | 21 | `idf-port` | Complete |
-| 22 | `idf-example` | In progress |
+| 22 | `idf-example` | Complete |
 | 22A | `idf-audit` | Planned |
 | 23 | `runner-client` | Planned |
 | 24 | `runner-evidence` | Planned |
@@ -2266,3 +2266,19 @@ ESP-IDF 5.5.5 built three firmware images for ESP32-S3. The default CLI reported
 | Installed consumer | `4b17ac43bf86704a18ced3cef5296133800fa8d666a8ff7b7f3ed9069c086ccd` |
 
 Evidence under `C:/esp/build/sen059x-loop/` includes `22cr/commands.txt`, the override and walkthrough logs in that directory, `22-c-reject/build-check.py`, `endpoint-loss.py` and their logs, and the lead's SDK logs, transcripts and walkthrough in `22-c-lead/`. The phase-a commands reproduce the default and installed builds in `21-idf/`. Phase d remains open for its registered acceptance receipt. Physical timing, local echo, multi-word response and coherence, output-mode effects, baud acknowledgements and persistence still need per-SKU bench observations.
+
+### 22 — Native example acceptance, phase d
+
+The wrapper accepted clean, synchronized `22fd6a8c3cba6ce03edde0c77881d4a193eef6ca`. Its only change from the audited implementation at `1baf304` was the phase-c ledger entry. Receipt `local-checks/20261201-004313-acceptance-9132/receipt.json` records 35/35 native tests, the ESP32-S3 console link, verification of all 32 package entries and a separate installed-consumer link. Both CI jobs passed on the acceptance SHA. Additional local checks passed all 40 offline Python tests, 30 reference snapshots, probe self-test, version synchronization and promptset validation. [Exact-revision CI](https://github.com/janhavelka/SEN059x/actions/runs/46539080525)
+
+| ESP32-S3 image | ELF SHA-256 |
+| --- | --- |
+| Default console, RX16/TX17/DE4 | `f5453aea2b2451c2e136034ec5795efdf62064a944805dcbad3767585f30f10f` |
+| Renamed checkout, RX6/TX7/DE5 | `29d4b58df26cb6e1213c85476ef2fb066a6e666e186de1ab5e0150e3b5e44c12` |
+| Installed package consumer | `7e6b70082c1131e9a1c6be7b687f0cd07b8f89228432620c7fa8b6854b2cdc66` |
+
+Both console maps resolve the read and write codecs from one `sen059x` archive. The default console ELF identifies the project as `22fd6a8`, `clean`. The two wrapper build descriptions report SDK `v5.5.5-dirty`. The SDK HEAD equals the `v5.5.5` tag at `b774170ff46c393eeb5e495ea37936038d3f4f4f`, and comparison with that commit showed no tracked content differences. The renamed build reports SDK `v5.5.5`. Wrapper logs `05.log` through `07.log` retain the default and package commands and build directories.
+
+Two independent reviewers repeated the resolver/operator and rejecting-device challenges on the acceptance revision. Both SKUs passed the walkthrough from 1/115200 and 254/9600. Across both renderers and SKUs, 112 operation cases, 36 conditional writes, eight lost endpoint acknowledgements and 24 raw-read cases passed. The lead checked the maps, ran the literal README sequences, repeated the rejecting-device fixture and confirmed that the early readback negative control failed at the expected assertion. No source or test correction was required. Commands, maps, per-SKU transcripts and results are under `C:/esp/build/sen059x-loop/{22dr,22-d-reject,22-d-lead}/`. [Operator guide](../../examples/espidf_basic/README.md) · [Native replay](../../test/native/test_idf_parity.py)
+
+This closes the software handoff to prompt 22A. Physical timing, local echo, multi-word response and coherence, mode effects, baud acknowledgements and persistence remain open for each SKU.
