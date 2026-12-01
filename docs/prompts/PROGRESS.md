@@ -2313,3 +2313,18 @@ ESP-IDF `v5.5.5` linked the ESP32-S3 console from a fresh export of `ee5dac5c07f
 | Operator/dispatcher — tests and simplicity | The README's `read realtime` goes through the shared console input, measurement job and exchange to the UART2 write. The ELF defines `app_main`, the read builder, human input, machine dispatch, scheduler service and native UART initialization once each. The two-SKU replay remains a separate runtime check. |
 
 `22ar1/build.ps1` records the archive and SDK commands. `build.log`, `negative-pin.log` and `check.log` retain the build, failed control and successful rerun. No code change was required. The retained default ELF still identifies predecessor `22fd6a8`; the audit-revision default and installed-consumer builds remain due at acceptance. Phase b continues with short TX, stalled drain and driver-ownership injection on both SKUs as applicable.
+
+### 22A — UART drain and ownership faults, phase b
+
+At synchronized `b17ed4d310b9a7a53d42439885bb97e3085b8483` the host fixture compiled the production `IdfUart.cpp` and `IdfBus.cpp` with a simulated UART and clock. The simulated TX-idle check uses the ESP-IDF 5.5.5 ESP32-S3 predicate for an empty FIFO and idle shifter. From the repository root, `C:/esp/build/sen059x-loop/22af1/drain.ps1` reproduces the fixture and invokes `drain/challenge.py` followed by `drain/busy.py`. The assertions and per-case transcripts are in `drain/run.cpp` and `drain/checks.log`. [Adapter](../../examples/espidf_basic/main/IdfUart.cpp) · [Exchange](../../examples/common/Exchange.cpp)
+
+| Injection | Observed result |
+| --- | --- |
+| Three bytes of the eight-byte realtime request accepted, both SKUs | With the FIFO empty and shifter busy, DE stayed high and the passive job query reported an active read. Shifter idle released DE. The terminal reported `IO`, `txAccepted=3`, settlement required and no sample. The next read returned `BUS_BUSY` with the TX count still at three. |
+| All eight bytes accepted, shifter busy past deadline, both SKUs | The next service after a two-second clock advance reported `TIMEOUT` with DE high. Reads were refused both before and after idle released DE. After a qualified late reply, the cache still had no 751 mm sample and the next read was admitted, bringing transmitted bytes to sixteen. |
+| FIFO-only drain decision, both SKUs | Both short-write controls failed the DE-high assertion at `run.cpp:57`. Both stalled-drain controls exited 8 on premature DE release. All four corresponding cases passed with the SDK predicate. |
+| UART2 already owned at initialization | `busy.log` records `BUS_BUSY`, native detail 259 and DE4 still high. The adapter refused initialization before writing the pin. This check occurs before SKU selection. |
+
+Three fresh reviewers covered all six assignments. The UART reviewer independently executed the original and mutated binaries. The operator reviewer followed `read realtime` and the passive query through the real dispatcher and checked the refusal and later admission against the fixture assertions. The CMake/link reviewer identified different archive hashes in the fixture and wrapper Release directories. The lead repeated the challenge using the wrapper's three host archives in `local-verification/host`. All ten captured console records matched, and all four controls failed for the same reasons. `22af1/drain-wrapper/{challenge.py,archives.txt,checks.log}` retains the rerun and both sets of hashes.
+
+No source fix was needed. Physical turnaround and echo remain open on each SKU. Phase b continues with injected UART receive faults and the damaged-console input case.
