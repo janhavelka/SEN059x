@@ -10,23 +10,36 @@ import subprocess
 import sys
 
 
-def check_transcript_model(row):
+def check_transcript_identity(row, host_identity):
     sku = row["sku"]
+    # Session data also contains mutable device and operation state.
+    identity_fields = ("libraryVersion", "libraryRevision", "libraryDirty", "firmwareRevision",
+                       "dirty", "framework", "frameworkVersion", "target", "board")
+    session = boot = None
     selected = False
     for step in row["steps"]:
-        command = re.fullmatch(r"[>!^]@(\d+) model (\S+)", step["input"])
+        command = re.fullmatch(r"[>!^]@(\d+) (session|model) (\S+)", step["input"])
         if not command:
             continue
-        request, model = command.groups()
-        if model != sku:
-            raise ValueError(f"Transcript {row['id']} selects {model}, expected {sku}")
-        replies = [json.loads(line.removeprefix("SEN059X ")) for line in step["output"].splitlines()
-                   if line.startswith("SEN059X ")]
-        if not any(reply.get("req") == int(request) and reply.get("cmd") == "model"
-                   and reply.get("phase") == "done" and reply.get("code") == "OK"
-                   and reply.get("data", {}).get("model") == sku for reply in replies):
-            raise ValueError(f"Transcript {row['id']} has no matching model reply for {sku}")
-        selected = True
+        request, name, argument = command.groups()
+        if name == "model" and argument != sku:
+            raise ValueError(f"Transcript {row['id']} selects {argument}, expected {sku}")
+        records = (json.loads(line.removeprefix("SEN059X ")) for line in step["output"].splitlines()
+                   if line.startswith("SEN059X "))
+        replies = [r for r in records if r["req"] == int(request) and r["cmd"] == name
+                   and r["phase"] == "done"]
+        if len(replies) != 1 or replies[0]["code"] != "OK":
+            raise ValueError(f"Transcript {row['id']} has no matching {name} reply")
+        reply = replies[0]
+        if name == "session":
+            if reply["session"] != argument or any(reply["data"][k] != host_identity[k] for k in identity_fields):
+                raise ValueError(f"Transcript {row['id']} handshake differs from profile {row['profile']}")
+            session, boot = argument, reply["boot"]
+        else:
+            if (session is None or reply["session"] != session or reply["boot"] != boot
+                    or reply["data"]["model"] != sku):
+                raise ValueError(f"Transcript {row['id']} has no matching model reply for {sku}")
+            selected = True
     if not selected:
         raise ValueError(f"Transcript {row['id']} has no model selection for {sku}")
 
@@ -63,7 +76,7 @@ def check_campaign(path, revision):
                     transcripts += 1
                     if row["id"] != transcripts:
                         raise ValueError(f"Unexpected transcript ID: {row['id']}")
-                    check_transcript_model(row)
+                    check_transcript_identity(row, profiles[active_profile]["hostIdentity"])
             elif kind == "case":
                 if row["passed"] is not True:
                     raise ValueError(f"Failed host case {row['case']}")
