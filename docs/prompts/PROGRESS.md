@@ -35,7 +35,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 22A | `idf-audit` | Complete |
 | 23 | `runner-client` | Complete |
 | 24 | `runner-evidence` | Complete |
-| 24A | `runner-audit` | Planned |
+| 24A | `runner-audit` | In progress |
 | 25 | `package-exports` | Planned |
 | 26 | `version-provenance` | Planned |
 | 27 | `verified-package` | Planned |
@@ -2553,3 +2553,27 @@ All three fresh console images linked for ESP32-S3 at the accepted revision. Pat
 | `idf/sen059x_console.elf` | Native ESP-IDF v5.5.5, project version `a43fd71` | `195440cbe0530376a5728b14216d1b7235a8cd7de4c1ef905e6285d6aeed4878` |
 
 SEN0591 and SEN0592 each lack an identified, authorized physical fixture. Board execution, live block diagnostics, commissioning/restoration, mode effects and power-cycle persistence remain open for each SKU. Checkpoint 24A can now consume the accepted runner client and campaign.
+
+### 24A — Runner audit baseline, phase a
+
+The audit covers `ee26f2aaaed30711c4d889b515458e9a7463299c..407db7b39be5f3842354915426f173c263815bc0`. The wrapper verified clean, synchronized `main` at the tip. Prompt 23 added the client in `8dda013`, corrected it in `7e32e5f` and recorded acceptance in `32c7c2a`. Prompt 24 added the campaigns in `39796fa`, corrected them in `a43fd71` and recorded acceptance in the audit tip. The final diff from `a43fd71` changes only this ledger. The lead and three fresh parallel reviewers read both originals and examined the integrated changes. [Prompt 23](23-runner-client.md) · [Prompt 24](24-runner-faults.md) · [Checkpoint](24A-audit-runner.md) · [Audit-tip CI](https://github.com/janhavelka/SEN059x/actions/runs/46659081178)
+
+**Streams and case inventory.** Set `$b='C:/esp/build/sen059x-loop'` and `$d="$b/24Aa-145204"`. The checked-in smoke fixture decoded to the exact 4,529 bytes of `$b/23a-123703/console.bin`, captured by `machine_parity.exe` from the adjacent `inputs.txt`. The documented replay returned SEN0592, boot `1234567890abcdef`, session `bench_A`, request 3/op 1, `OK/0`, disposition `Ok`, fresh 751 mm in 10 simulated ms. The same directory holds the original `bench_A.bin` and `bench_B.bin` write streams. The current campaign's JSONL preserves the application outputs, injections and per-step owner frames. [Quick-start](../../examples/python/README.md) · [Smoke fixture](../../test/fixtures/console-smoke.txt)
+
+| Independent assignments | Results verified against the integrated checkout |
+| --- | --- |
+| Client implementation correctness and stream edge cases | All 24 focused client tests passed in discovery, including malformed and oversized records, cancel ordering, deadlines and duplicate terminals. A foreign successful write and a matching late terminal after reboot both left the interrupted write unknown. One confirmation was issued and a subsequent passive query succeeded. Passive baud recovery has the defect below. |
+| Requirements coverage and fault-test quality | Each of six SKU/profile pairs covered all 20 addressed operations and 18 valid block spans. Independent wire checks passed for 468 addressed, 1,074 vendor, 162 block and 54 fault cases in 543 transcripts. Expiry before TX kept threshold 100 trusted with zero frames. Lost verification after FC06 produced one FC06, one FC03, `TIMEOUT/0` and historical, untrusted 100. Both preserved the previous 751 mm sample and served a later 752 mm read. Final verification at 108,392 µs succeeded and at 108,393 µs timed out on all six pairs. |
+| Scope and code simplicity | The two Arduino profiles execute one host application binary with different framework identities. IDF uses its own host monitor. The three separately linked ESP32-S3 images and hashes above matched the accepted `a43fd71` builds. The fixture parser checks dispatcher output against independent expectations. The campaign also feeds those bytes through the shipping stream client. Both paths serve an audit purpose. The live runner has two defects below. |
+
+**Confirmed findings for phase b.** Run `python -B "$d/findings.py"` from the repository root to reproduce all three on the baseline. The lead used a real retained dispatcher reply for the baud case and the desktop serial-console fixture for the two live-runner cases.
+
+| Location and challenge | Observed on the baseline | Required regression outcome |
+| --- | --- | --- |
+| Prompt 23, `matches_saved_write` in `examples/python/sen059x_console.py`. In the retained result for `setbaud 9600 confirm`, change requested and observed word 3 to 4, keeping the endpoint at 9600. | The passive lookup credited success for both words. The existing alias test also accepts word 4. On both SKUs, register 0x0201 word 3 means 9600 baud and word 4 means 14400. [Register table](../reference/protocol/registers.csv) | Credit the consistent retained result only. Keep the contradictory write unknown after the passive lookup. |
+| Prompt 24, `observe` in `examples/python/sen059x_live.py`. In the first SEN0592 threshold read at 0x0206, change raw 100 to 749 while the decoded value remains 100 mm. | The vendor suite confirmed 750, issued addressed restoration to 749 and reported restored. The unmodified control restored 100. | Stop before the first confirmation when the original observation disagrees with its decoded value. |
+| Prompt 24, `change` in the same live runner. Change only the completed vendor write's primary status from `OK/0` to `IO/-311`. | The runner proceeded to verification, confirmed restoration and reported a pass. | Stop after the single vendor confirmation and retain the pending change for reconciliation. |
+
+**Checks and remaining gates.** On clean `407db7b`, `python -B -m unittest discover -s test -v` passed 69/69. Run `python -B examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt` and `python -B test/native/run_fault_campaign.py --build-dir "$b/24b-135122/host" --output "$d/campaign.jsonl"` to reproduce the smoke result and all 1,758 cases. The campaign reused its Release Ninja/MinGW C++17 lane. The lead ran `$d/inventory.py`, `$d/faults.py` and `$b/24d-faults/verify_at_boundary.py` with `python -B`, including a reboot-invalidation mutation rejected on every SKU/profile pair. Logs are in `$d`. The three ELFs were rechecked with `C:/pio/penv/Scripts/python.exe -B "$b/24d-143510/verify-images.py"`.
+
+Phase b owns the two Python clients and their focused regression tests. After correction, run `python -B "$d/findings.py" --fixed`, both focused test modules, full discovery, the smoke replay and the three-profile campaign to a new output directory. Phase c reviews the integrated diff and reruns the independent challenges. Final gates include the wrapper's acceptance receipt and CI on the corrected revision. The prior 35/35 native receipt covers `a43fd71`. SEN0591 and SEN0592 each still lack board execution, physical block results, commissioning/restoration, mode effects and persistence observations.
