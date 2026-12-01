@@ -34,7 +34,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 22 | `idf-example` | Complete |
 | 22A | `idf-audit` | Complete |
 | 23 | `runner-client` | Complete |
-| 24 | `runner-evidence` | In progress |
+| 24 | `runner-evidence` | Complete |
 | 24A | `runner-audit` | Planned |
 | 25 | `package-exports` | Planned |
 | 26 | `version-provenance` | Planned |
@@ -2535,3 +2535,21 @@ Two independent reviewers examined `e2093ae204fafcc1e42132eda737345175a49156..39
 **Reproduction.** From the repository root set `$b='C:/esp/build/sen059x-loop'`. Run `python -B test/native/run_fault_campaign.py --build-dir "$b/24b-135122/host" --output "$b/24c-142204/integrated.jsonl"`. The clean implementation and the corrected worktree over `39796fa` each passed 1,758 rows in 543 transcripts. The independent final inventory covered all 24 suite/SKU/profile groups, including the 20 addressed operations and 18 valid block spans for each SKU/profile. The suite totals are unchanged from the phase-b table. Run `python -B "$b/24c-142204/audit.py" --fixed` for the live contradictions and omitted case, and the two scripts `probe.py` and `verify_at_boundary.py` in `$b/24c-fault-review` for the session and microsecond challenges. All nine phase-b negative controls still failed as intended and their restored cases passed.
 
 Python discovery passed 69/69. The injected serial fixture passed 32 commissioning or vendor change/restoration cases and two block cases. All three retained firmware hashes and identities matched the phase-b table. Phase d requires clean wrapper acceptance and CI on the corrected revision. Physical board execution, raw block observations, commissioning/restoration and power-cycle persistence remain unobserved on each SKU.
+
+### 24 — Runner campaign acceptance
+
+`runner-evidence` passed on clean `a43fd71525b4b94bbe2569a56ec2b079da9febea`. Wrapper receipt `20261201-143511-acceptance-58560` passed whitespace, native configure/build and all 35 native tests. Python discovery passed 69/69. Both CI jobs passed on the same commit, including the three-profile replay and packaged ESP32-S3 consumer build. CI retained the dispatcher transcripts and case rows as artifact `15494170127`. [CI run 46657883007](https://github.com/janhavelka/SEN059x/actions/runs/46657883007)
+
+From the repository root set `$b='C:/esp/build/sen059x-loop'` and `$d="$b/24d-143510"`. Run `python -B test/native/run_fault_campaign.py --build-dir "$b/24b-135122/host" --output "$d/campaign.jsonl"`. The six SKU/profile pairs produced 468 addressed, 1,074 vendor, 162 block and 54 fault rows. All **1,758** passed. Each of the 543 host transcripts identifies its backend and clean revision. One independent reviewer enumerated the cases and matched reported wire bytes to the transcripts, including all 20 addressed operations and 18 valid block spans per SKU/profile. The other reviewed client and dispatcher correctness, edge cases and simplicity, then delivered delayed foreign-session and matching old terminals in 13-byte fragments after a write and reboot.
+
+The lead repeated both reviews' checks. Disabling reboot invalidation failed all six SKU/profile pairs. With invalidation restored, the interrupted write remained unknown and the fresh session answered. First service at 108,393 µs produced zero TX and preserved trust. At that same deadline, FC03 verification after an acknowledged FC06 produced `TIMEOUT/0`, one write, one read and an unconfirmed setting. Verification one microsecond earlier succeeded. All five contradictory live records stopped after one confirmation, and removing vendor angle level 2 failed the coverage check. The injected serial console passed 32 change/restoration sequences and two block reads. Phase d found no further source changes. The independent checks are reproducible with `python -B` on `$b/24d-inventory/check.py`, `$b/24d-faults/accept.py` and `$b/24d-faults/verify_at_boundary.py`.
+
+All three fresh console images linked for ESP32-S3 at the accepted revision. Paths are relative to `$d`. Recheck the identities and hashes with `C:/pio/penv/Scripts/python.exe -B "$d/verify-images.py"`.
+
+| Console ELF | Verified build profile | SHA-256 |
+| --- | --- | --- |
+| `primary/build/sen059x-cli-esp32s3/firmware.elf` | PlatformIO 6.2.0, official espressif32 8.0.0, Arduino 3.3.12 | `a48fa61469f66c7556ebd56a8a45672015ba3ff3851c31b4c418e8fdc5dbefb0` |
+| `peer/build/sen059x-cli-fieldcore-esp32s3/firmware.elf` | PlatformIO 6.1.19, pioarduino 55.03.311, Arduino 3.3.11 | `b029f83f7199918397f0218bf262ee20fba10a01e88780d0d7d0a189c9685672` |
+| `idf/sen059x_console.elf` | Native ESP-IDF v5.5.5, project version `a43fd71` | `195440cbe0530376a5728b14216d1b7235a8cd7de4c1ef905e6285d6aeed4878` |
+
+SEN0591 and SEN0592 each lack an identified, authorized physical fixture. Board execution, live block diagnostics, commissioning/restoration, mode effects and power-cycle persistence remain open for each SKU. Checkpoint 24A can now consume the accepted runner client and campaign.
