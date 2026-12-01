@@ -41,7 +41,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 27 | `verified-package` | Complete |
 | 27A | `package-audit` | Complete |
 | 28 | `bench-measurements` | Blocked |
-| 29 | `bench-commissioning` | In progress |
+| 29 | `bench-commissioning` | Blocked |
 | 30 | `bench-shared-bus` | Planned |
 | 30A | `bench-audit` | Planned |
 | 31 | `operator-docs` | Planned |
@@ -3114,3 +3114,18 @@ The wrapper published the phase-b ledger as `304c86297c03e3568e5bde76ec35cc15bf8
 - **Failure evidence.** For each SKU, the lead injected a claimed device ACK on a send-only result and a wrong endpoint on the follow-up read. Each stopped after one confirmation with 100 mm last verified. Removing readback from the addressed restoration stopped after its confirmation with 750 mm last verified, a pending change and no restoration claim. Full offline Python discovery passed 82/82 on the corrected worktree over `304c862`.
 
 SEN0591 and SEN0592 each remain at 0/8 physical addressed writes, 0/8 vendor sends and 0/8 observed baud rates. The dispatch and fixture records identify no marked unit, measured supply, known endpoint or per-key grant for either SKU. No port was opened. Phase d awaits the wrapper's acceptance receipt for the published correction. Restoration and persistence remain physically untested for both SKUs.
+
+### 29 — Isolated commissioning disposition, phase d
+
+**Blocked.** The dispatch, handoff and owner records identify no marked isolated unit with a measured supply, known port/address/baud and permission to read, change and restore a specific key. No physical command was issued. The phase-b tables give the disposition of every key, write path and baud code. [Owner choices](../open-questions.md#which-isolated-commissioning-changes-can-the-bench-qualify)
+
+| SKU | Physical commissioning | Physical observations still needed |
+| --- | --- | --- |
+| SEN0591 (3 m) | 0/8 addressed writes, 0/8 vendor sends, 0/8 baud rates verified | Original and current words and endpoint unknown. Restoration and power-cycle persistence untested. Real-time and processed timing at a changed, verified range level remains open. |
+| SEN0592 (5 m) | 0/8 addressed writes, 0/8 vendor sends, 0/8 baud rates verified | Original and current words and endpoint unknown. Restoration and power-cycle persistence untested. |
+
+For either SKU, resume with its identified fixture, authorized original-word read and recovery plan. Vendor sends need per-key permission and persistence needs a separate authorized power cycle. Switch and UART effects still require an identified mode-capable part, and RS485 distance across a UART-unit change still requires a physical measurement.
+
+The wrapper published the phase-c runner fix, regression, changelog and ledger on synchronized `main` at `49d2e22e9f692c15586a561563f9c3aa6ba3a791`. Acceptance receipt `20261202-000705-acceptance-38988` passed whitespace, Release Ninja configure/build and all 35 native tests. CI passed on the same SHA. Full offline Python discovery (`python -B -m unittest discover -s test -v`) passed all 82 tests, including the manufacturer-frame comparison. [CI run 46761401577](https://github.com/janhavelka/SEN059x/actions/runs/46761401577)
+
+Two independent reviewers checked the phase-c correction. The requirements, scope and implementation review matched all eight setting bounds and baud codes to the source tables and traced the original-word read and intended-endpoint FC03. The edge-case, test and simplicity review challenged the runner's restoration claim. The lead reproduced both write paths on both simulated SKUs. An unchanged 100 mm threshold took one confirmation and reported `restored=false`. A 100 → 750 → 100 mm sequence took two and reported `restored=true`. A claimed device ACK on a vendor send or a wrong endpoint on the follow-up read stopped the run with 100 mm last verified. Removing the restoration readback left 750 mm last verified and the return to 100 mm pending. Neither review found a further correction. Prompt 30 can enter planning using its completed scheduler and runner prerequisites. [Live runner](../../examples/python/sen059x_live.py) · [Sequence](SEQUENCE.json)
