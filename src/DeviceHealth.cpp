@@ -2,9 +2,17 @@
 
 #include <limits>
 
-#include "../internal/SaturatingIncrement.h"
-
 namespace SEN059x {
+namespace {
+
+template <typename Counter>
+void saturatingIncrement(Counter& count) {
+  if (count < std::numeric_limits<Counter>::max()) {
+    ++count;
+  }
+}
+
+}  // namespace
 
 const char* driverStateName(DriverState state) {
   switch (state) {
@@ -63,7 +71,7 @@ bool DeviceHealth::recordReply(const HealthAttempt& attempt, std::uint32_t compl
   snapshot_.initialized = true;
   snapshot_.state = DriverState::READY;
   snapshot_.consecutiveFailures = 0;
-  internal::saturatingIncrement(snapshot_.totalSuccess);
+  saturatingIncrement(snapshot_.totalSuccess);
   snapshot_.lastOkMs = completedMs;
   snapshot_.lastOkTimeValid = timeValid;
   return true;
@@ -83,8 +91,8 @@ bool DeviceHealth::recordFailure(const HealthAttempt& attempt, Status failure,
   if (!discard(attempt)) {
     return false;
   }
-  internal::saturatingIncrement(snapshot_.totalFailures);
-  internal::saturatingIncrement(snapshot_.consecutiveFailures);
+  saturatingIncrement(snapshot_.totalFailures);
+  saturatingIncrement(snapshot_.consecutiveFailures);
   snapshot_.state = snapshot_.consecutiveFailures >= offlineThreshold_ ? DriverState::OFFLINE
                                                                        : DriverState::DEGRADED;
   snapshot_.lastError = failure;

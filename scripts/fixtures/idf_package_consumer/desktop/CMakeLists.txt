@@ -1,0 +1,21 @@
+cmake_minimum_required(VERSION 3.16)
+project(sen059x_desktop_consumer LANGUAGES CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+set(component "${CMAKE_CURRENT_LIST_DIR}/../components/sen059x")
+file(GLOB_RECURSE sources "${component}/src/*.cpp")
+file(GLOB_RECURSE headers RELATIVE "${component}/include" "${component}/include/SEN059x/*.h")
+foreach(header IN LISTS headers)
+  string(REPLACE "/" "_" unit "${header}")
+  set(unit "${CMAKE_CURRENT_BINARY_DIR}/${unit}.cpp")
+  file(WRITE "${unit}" "#include <${header}>\n")
+  list(APPEND header_units "${unit}")
+endforeach()
+
+add_executable(sen059x_desktop_consumer main.cpp ../main/main.cpp ${sources} ${header_units})
+target_include_directories(sen059x_desktop_consumer PRIVATE "${component}/include")
+enable_testing()
+add_test(NAME sen059x_installed_api COMMAND sen059x_desktop_consumer)

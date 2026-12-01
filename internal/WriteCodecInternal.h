@@ -1,6 +1,6 @@
 #pragma once
 
-// Keep this header outside the consumer include paths for the package.
+// Checkout-only declarations for the raw FC06 codec tests.
 #include <cstddef>
 #include <cstdint>
 

@@ -1,26 +1,35 @@
 #include "SEN059x/Stats.h"
 
-#include "../internal/SaturatingIncrement.h"
+#include <limits>
 
 namespace SEN059x {
+namespace {
+
+void saturatingIncrement(std::uint32_t& count) {
+  if (count < std::numeric_limits<std::uint32_t>::max()) {
+    ++count;
+  }
+}
+
+}  // namespace
 
 void Stats::recordRetry() {
-  internal::saturatingIncrement(retryCount);
+  saturatingIncrement(retryCount);
 }
 
 void Stats::recordAttemptError(Status result) {
   switch (result.code) {
     case Err::CRC_ERROR:
-      internal::saturatingIncrement(crcErrors);
+      saturatingIncrement(crcErrors);
       break;
     case Err::TIMEOUT:
-      internal::saturatingIncrement(timeouts);
+      saturatingIncrement(timeouts);
       break;
     case Err::EXCEPTION:
-      internal::saturatingIncrement(exceptions);
+      saturatingIncrement(exceptions);
       break;
     case Err::FRAME_ERROR:
-      internal::saturatingIncrement(frameErrors);
+      saturatingIncrement(frameErrors);
       break;
     default:
       break;
@@ -30,12 +39,12 @@ void Stats::recordAttemptError(Status result) {
 void Stats::recordOperation(Status result, std::uint32_t completedMs) {
   lastError = result.code;
   if (result.ok()) {
-    internal::saturatingIncrement(successCount);
+    saturatingIncrement(successCount);
     lastSuccessTimestampMs = completedMs;
     lastErrorDetail = 0;
     lastErrorMsg = "";
   } else {
-    internal::saturatingIncrement(failCount);
+    saturatingIncrement(failCount);
     lastErrorTimestampMs = completedMs;
     lastErrorDetail = result.detail;
     lastErrorMsg = result.msg;

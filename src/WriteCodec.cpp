@@ -1,7 +1,7 @@
 #include "SEN059x/WriteCodec.h"
 
-#include "../internal/WriteCodecInternal.h"
 #include "SEN059x/ReadCodec.h"
+#include "SEN059x/Settings.h"
 
 namespace SEN059x {
 namespace {
@@ -11,6 +11,17 @@ constexpr std::size_t EXCEPTION_FRAME_BYTES = 5;
 constexpr auto WRITE_FUNCTION = static_cast<std::uint8_t>(FunctionCode::WriteSingleRegister);
 constexpr std::uint8_t WRITE_EXCEPTION_FUNCTION = WRITE_FUNCTION | 0x80;
 constexpr std::uint8_t VENDOR_DESTINATION = 0xFF;
+
+bool validWriteValue(DeviceModel model, Setting setting, SettingValue value, AddressPolicy policy) {
+  SettingDescriptor descriptor;
+  if (!settingDescriptor(model, setting, descriptor) || value.unit != descriptor.unit ||
+      value.word < descriptor.minWord || value.word > descriptor.maxWord) {
+    return false;
+  }
+  // The descriptor already bounded the full 16-bit address word to 1..254.
+  return setting != Setting::Address ||
+         isValidAddress(static_cast<std::uint8_t>(value.word), policy);
+}
 
 // DFRobot register table 2 lists the same eight writable registers for both models.
 bool isWritableRegister(std::uint16_t reg) {
@@ -82,6 +93,28 @@ std::size_t encodeIsolatedWriteSingleRegister(std::uint16_t reg, std::uint16_t r
 
 }  // namespace detail
 /// @endcond
+
+std::size_t buildWriteSingleRegister(DeviceModel model, std::uint8_t address, Setting setting,
+                                    SettingValue value, std::uint8_t* tx, std::size_t txCapacity,
+                                    RequestContext& out, AddressPolicy addressPolicy) {
+  if (!validWriteValue(model, setting, value, addressPolicy)) {
+    return 0;
+  }
+  return detail::encodeAddressedWriteSingleRegister(
+      model, address, static_cast<std::uint16_t>(setting), value.word, tx, txCapacity, out,
+      addressPolicy);
+}
+
+std::size_t buildVendorBroadcastWrite(DeviceModel model, Setting setting, SettingValue value,
+                                     std::uint8_t* tx, std::size_t txCapacity,
+                                     AddressPolicy addressPolicy) {
+  if (addressPolicy != AddressPolicy::DFRobotIsolated ||
+      !validWriteValue(model, setting, value, addressPolicy)) {
+    return 0;
+  }
+  return detail::encodeIsolatedWriteSingleRegister(static_cast<std::uint16_t>(setting), value.word,
+                                                  tx, txCapacity);
+}
 
 Status parseWriteSingleRegister(const std::uint8_t* rx, std::size_t rxLength,
                                 const RequestContext& expected, WriteResponseError& error) {

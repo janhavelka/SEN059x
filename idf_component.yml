@@ -6,6 +6,8 @@ repository: "https://github.com/janhavelka/SEN059x.git"
 license: "MIT"
 maintainers:
   - "Jan Havelka (THYMOS Solution s.r.o.) <info@thymos.cz>"
+dependencies:
+  idf: "==5.5.5"
 
 # Keep release archives limited to the package and its notices.
 files:
@@ -26,8 +28,6 @@ files:
     - "include/SEN059x/Types.h"
     - "include/SEN059x/Version.h"
     - "include/SEN059x/WriteCodec.h"
-    - "internal/SaturatingIncrement.h"
-    - "internal/WriteCodecInternal.h"
     - "src/Configuration.cpp"
     - "src/DeviceHealth.cpp"
     - "src/MeasurementCache.cpp"

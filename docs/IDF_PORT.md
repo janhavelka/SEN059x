@@ -28,28 +28,44 @@ per-byte timestamps or proof that a matching FC06 came from the device.
 A timed-out transfer can keep the bus busy until a qualified late frame
 settles it. Partial TX requires external recovery. [Hardware ratings](reference/hardware.md)
 
-## Build the package consumer
+## Build the package consumers
 
-From the repository root, prepare a new or empty directory with
-`python scripts/check_package.py --prepare-idf .pio/idf-consumer`.
-The script checks the package export lists, creates an actual PlatformIO
-archive, verifies its contents, and installs those files under
-`components/sen059x/` in the fixture. Its `main` component declares
-`REQUIRES sen059x` and includes both public entry headers. It builds the
-published real-time distance request, validates its reply and checks the raw
-word and status. [Fixture](../scripts/fixtures/idf_package_consumer/)
+From the repository root, prepare a new or empty project directory with
+`python scripts/check_package.py --prepare-idf .pio/idf-consumer`. This command
+packs with PlatformIO, verifies the archive and installs its files under
+`components/sen059x/`. To retain both input archives and install them separately,
+run the following commands in an ESP-IDF 5.5.5 shell that also has PlatformIO
+and PyYAML available. On Windows use `scripts/pio.cmd` for the managed PlatformIO.
 
-Build for ESP32-S3 with the side-by-side Windows ESP-IDF 5.5.5 installation.
-
-```powershell
-C:\esp\idf.cmd 5.5.5 -C .pio/idf-consumer -B C:\esp\build\sen059x-consumer -D IDF_TARGET=esp32s3 build
+```sh
+mkdir -p .pio
+pio pkg pack . --output .pio/sen059x-pio.tar.gz
+compote component pack --name sen059x --project-dir . --dest-dir .pio/idf-pack
+python scripts/check_package.py --archive .pio/sen059x-pio.tar.gz --prepare-idf .pio/pio-consumer
+python scripts/check_package.py --archive .pio/idf-pack/sen059x_0.0.0-dev.0.tgz --prepare-idf .pio/native-consumer
 ```
 
-In an activated ESP-IDF 5.5.5 shell, the equivalent command is
-`idf.py -C .pio/idf-consumer set-target esp32s3 build`. For a repeat build,
-run the SDK build command against the prepared project. When the package has
-changed, prepare a fresh fixture directory and build directory.
+Use the path printed by Compote if the archive filename differs. The checker
+reports each archive's SHA-256. For each installed project, set the shell
+variable `consumer` to its path and run the following desktop and ESP32-S3 builds.
 
-This checks component discovery, the installed include path and the firmware
-link. The fixture performs no sensor I/O. Use the [standalone read examples](../examples/)
-for bench work.
+```sh
+cmake -S "$consumer/desktop" -B "$consumer/host-build" -DCMAKE_BUILD_TYPE=Release
+cmake --build "$consumer/host-build" --config Release
+ctest --test-dir "$consumer/host-build" -C Release --output-on-failure
+idf.py -C "$consumer" -B "$consumer/sdk-build" set-target esp32s3 build
+```
+
+On Windows, the side-by-side SDK command for the PlatformIO-installed project is
+shown below. Use a separate project and build directory for the Compote archive.
+
+```powershell
+C:\esp\idf.cmd 5.5.5 --no-ccache -C .pio/pio-consumer -B C:\esp\build\sen059x-loop\pio-package -D IDF_TARGET=esp32s3 build
+```
+
+The desktop build compiles each public header as the first include in its own
+C++17 translation unit. CTest runs the shared caller against the installed library.
+The SDK fixture declares `REQUIRES sen059x` and links the same caller into the
+ESP32-S3 firmware. It builds the published real-time distance request, checks
+the reply word and reads passive health. Prepare fresh directories when the
+archive changes. The fixture performs no sensor I/O. [Fixture](../scripts/fixtures/idf_package_consumer/)
