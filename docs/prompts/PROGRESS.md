@@ -42,7 +42,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 27A | `package-audit` | Complete |
 | 28 | `bench-measurements` | Blocked |
 | 29 | `bench-commissioning` | Blocked |
-| 30 | `bench-shared-bus` | In progress |
+| 30 | `bench-shared-bus` | Blocked |
 | 30A | `bench-audit` | Planned |
 | 31 | `operator-docs` | Planned |
 | 32 | `delivery-review` | Planned |
@@ -3174,3 +3174,11 @@ The wrapper published the phase-b request as `f74a81519900d0c6cee9571ad7099834b3
 - **Edge cases, tests and simplicity.** The lead traced the reviewed recovery case for a retired address-1 distance read. An address-2 reply fails validation. The matching late reply settles the retired request without publishing its word. Both SKU cases preserve the prior 20 degrees C sample and its timestamp until the new temperature request returns 25 degrees C. The hardware reference gives no guaranteed firing interval. No controlled four-head sequence or timing capture was available. [Recovery case](../../test/native/test_scheduler_recovery.cpp) / [Owner](../../examples/common/Scheduler.cpp) / [Hardware guide](../reference/hardware.md#measurement-limits)
 
 Neither review found a correction. The per-SKU recovery, fairness, cache isolation and acoustic observations remain open for phase-d disposition.
+
+### 30 - Shared-bus acceptance, phase d
+
+**Blocked on the physical fixture.** SEN0591 (3 m) and SEN0592 (5 m) each have zero identified, authorized heads, zero attributable request/reply pairs and zero physical recovery cases. The fixture inventory still lacks a participant schedule and raw capture. Missed reply, disconnect/reconnect, isolated late or malformed injection, healthy-peer service and per-binding cache and counter isolation remain untested on both SKUs. Four-head acoustic runs also remain at zero. The phase-a table lists the installation details and records needed to resume each case. [Fixture and capture plan](#30---shared-bus-fixture-and-attribution-plan-phase-a)
+
+The wrapper published the phase-c ledger at `42290da784b46544274bf526c0e3be0b9a7c3657` on synchronized `main`. On that clean revision, acceptance receipt `20261202-004430-acceptance-71360` passed Git whitespace, Release Ninja configure/build and all 35 native tests. The lead reran `python -B examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt`. Its single simulated SEN0592 at address 1 returned 751 mm after 10 ms. CI for the tested revision was still outstanding at this checkpoint.
+
+Two fresh reviewers found no correction in the diff from `30db24e` through the tested revision. The requirements, scope and correctness review traced the replay to one binding and the four-binding schedule to the scripted port. The edge-case, test and simplicity review checked rejection of the wrong peer, discard of the matching late word, and the absence of a controlled acoustic sequence. The lead verified the console selection path, recovery assertions, replay and fixture records. [Console caller](../../examples/common/HumanCommands.cpp) / [Recovery test](../../test/native/test_scheduler_recovery.cpp) / [Hardware guide](../reference/hardware.md#measurement-limits)
