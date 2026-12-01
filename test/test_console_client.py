@@ -28,7 +28,11 @@ def wire(record, **changes):
 
 def write_result(key, word, *, vendor=False):
     count = 1 if vendor else 2
+    old = dict(address=1, baud=115200)
     data = dict(key=key, requested=word, scope="send-only" if vendor else "addressed",
+                register={"threshold": 0x0206, "baud": 0x0201}[key], address=1, baud=115200,
+                destination=255 if vendor else 1, model="SEN0592", bindingGeneration=1,
+                oldEndpoint=old, newEndpoint=dict(old, baud=9600) if key == "baud" else old.copy(),
                 disposition="Ok", attempts=count, transfers=count, observed=None if vendor else word,
                 verified=not vendor, acknowledged=not vendor, effectUncertain=vendor, writeTx="complete",
                 txCode="OK", txDetail=0, cleanupCode="OK", cleanupDetail=0, settlementRequired=False,
@@ -306,9 +310,11 @@ class ConsoleTests(unittest.TestCase):
     def test_write_loss_reconcile_original_only(self):
         cmd = "config set threshold 750 confirm"
         port, client = self.attached()
-        accept = dict(ADMISSION, cmd="config set", req=2, op=17)
-        verified = dict(accept, phase="done", code="OK", detail=0,
-                        data=write_result("threshold", 750))
+        data = write_result("threshold", 750)
+        accept = dict(ADMISSION, cmd="config set", req=2, op=17,
+                      data={k: data[k] for k in ("key", "scope", "requested", "register", "model",
+                            "bindingGeneration", "address", "baud", "destination", "oldEndpoint", "newEndpoint")})
+        verified = dict(accept, phase="done", code="OK", detail=0, data=data)
         port.chunks = [wire(accept), wire(verified, session="old")]
         old = client.command(cmd).summary()
         self.assertEqual((old["op"], old["outcome"]), (17, "unknown"))
@@ -327,6 +333,30 @@ class ConsoleTests(unittest.TestCase):
             port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
                            wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": verified})]
             self.assertIsNone(new.reconcile(dict(old, command=label)))
+
+        for field, wrong in (("register", 0x0205), ("bindingGeneration", 2), ("destination", 255),
+                             ("model", "SEN0591"), ("oldEndpoint", dict(address=2, baud=115200)),
+                             ("observed", 749), ("requested", 749)):
+            with self.subTest(field=field):
+                damaged = dict(verified, data=dict(data, **{field: wrong}))
+                port, client = self.attached()
+                port.chunks = [wire(accept), wire(damaged)]
+                self.assertEqual(client.command(cmd).summary()["outcome"], "unknown")
+                port, new = self.attached("bench_B")
+                port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
+                               wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": damaged})]
+                self.assertIsNone(new.reconcile(old))
+                self.assertEqual(len(port.writes), 3)
+
+        failed = dict(verified, code="IO", detail=-311, data=dict(data, disposition="Failed", verified=False))
+        port, client = self.attached()
+        port.chunks = [wire(accept), wire(failed)]
+        row = client.command(cmd).summary()
+        self.assertEqual((row["outcome"], row["code"], row["detail"]), ("failed", "IO", -311))
+        port, new = self.attached("bench_B")
+        port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
+                       wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": failed})]
+        self.assertEqual(new.reconcile(old), failed)
 
     def test_retained_write_uses_operator_units_and_aliases(self):
         cases = (("setaddr 7 confirm", {"key": "address", "scope": "addressed", "requested": 7}),
@@ -350,7 +380,7 @@ class ConsoleTests(unittest.TestCase):
             with self.subTest(word=word, rate=rate, observed=observed):
                 port, client = self.attached("bench_B")
                 data = write_result("baud", word)
-                data.update(newEndpoint={"baud": rate}, observed=observed)
+                data.update(newEndpoint={"address": 1, "baud": rate}, observed=observed)
                 terminal = dict(DONE, cmd=old["cmd"], req=5, op=2, data=data)
                 port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
                                wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": terminal})]
@@ -364,7 +394,7 @@ class ConsoleTests(unittest.TestCase):
             with self.subTest(observed=observed):
                 port, client = self.attached("bench_B")
                 data = write_result("baud", 3, vendor=True)
-                data.update(newEndpoint={"baud": 9600}, observed=observed)
+                data.update(observed=observed)
                 terminal = dict(DONE, cmd=old["cmd"], req=5, op=2, data=data)
                 port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
                                wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": terminal})]

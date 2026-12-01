@@ -5,11 +5,9 @@ import argparse
 import json
 import sys
 
-from sen059x_console import BAUD_RATES, Console, SerialStream, require, require_write_result
+from sen059x_console import BAUD_RATES, REGISTERS, Console, SerialStream, require
 
 
-REGISTERS = {"address": 0x0200, "baud": 0x0201, "polarity": 0x0205, "threshold": 0x0206,
-             "angle": 0x0208, "uart-unit": 0x0209, "noise": 0x021A, "range": 0x021F}
 # Schema-1 config read values emitted by settingWordDescription in SettingDescriptors.cpp.
 LEVEL_LABELS = {
     "SEN0591": ("about 30 deg", "about 40 deg", "about 50 deg", "about 60 deg"),
@@ -114,8 +112,7 @@ def run(client, args, journal):
         require(command("maintenance on isolated"), granted=True, model=args.model, **at)
         report["pendingChange"] = plan
         journal(dict(pendingChange=plan, original=report["original"]))
-        result = command(preview + " confirm", job=dict(**plan, **at))
-        require_write_result(result, word, vendor)
+        command(preview + " confirm", job=dict(**plan, **at))
         if vendor:
             if intended["address"] != at["address"]:
                 require(command(f'useaddr {intended["address"]}'), **intended)

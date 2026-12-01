@@ -16,6 +16,8 @@ MAX_RECORD = 2048  # Includes prefix and LF.
 MAX_REQ = 2**32 - 1
 # Both SKUs, register 0x0201, DFRobot CN table 2. Words 2 through 9 are in rate order.
 BAUD_RATES = (4800, 9600, 14400, 19200, 38400, 57600, 76800, 115200)
+REGISTERS = {"address": 0x0200, "baud": 0x0201, "polarity": 0x0205, "threshold": 0x0206,
+             "angle": 0x0208, "uart-unit": 0x0209, "noise": 0x021A, "range": 0x021F}
 NONCE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 ALIASES = {"?": "help", "ver": "version", "sample": "latest", "stop": "cancel",
            "diag": "diagnose", "readbaud": "config read", "setaddr": "config set",
@@ -167,6 +169,35 @@ def matches_saved_write(words, data):
     return int(value) == requested
 
 
+def check_write_terminal(record, words, admission):
+    """Correlate the plan and terminal for both direct and passively recovered writes."""
+    data = record["data"]
+    if not matches_saved_write(words, data) or data["key"] not in REGISTERS:
+        raise ValueError("terminal write plan disagrees with command")
+    key, word = data["key"], data["requested"]
+    vendor = record["cmd"] == "broadcast set"
+    address, baud = data.get("address"), data.get("baud")
+    generation = data.get("bindingGeneration")
+    if (type(address) is not int or not 1 <= address <= 254 or type(baud) is not int or baud not in BAUD_RATES
+            or type(generation) is not int or generation <= 0 or data.get("model") not in ("SEN0591", "SEN0592")):
+        raise ValueError("invalid write binding")
+    old = dict(address=address, baud=baud)
+    new = old.copy()
+    if key in old:
+        new[key] = int(words[-2])
+    plan = dict(key=key, requested=word, register=REGISTERS[key], scope=data["scope"],
+                model=data["model"], bindingGeneration=generation, **old,
+                destination=255 if vendor else address, oldEndpoint=old, newEndpoint=new)
+    require(data, **plan)
+    if admission is not None:
+        if not isinstance(admission, dict):
+            raise ValueError("invalid saved write admission")
+        require(admission, **plan)
+    if record["code"] == "OK" and data.get("disposition") == "Ok":
+        require(record, detail=0)
+        require_write_result(data, word, vendor)
+
+
 def successful(record, words, admission):
     if record["code"] != "OK":
         return False
@@ -228,9 +259,15 @@ class Request:
                         admission=self.admission)
         r = self.terminal
         data = r["data"]
-        return dict(row, outcome="success" if successful(r, self.command.split(), self.admission) else "failed",
-                    code=r["code"], detail=r["detail"], disposition=data.get("disposition"),
-                    elapsedMs=data.get("elapsedMs"), data=data)
+        words = self.command.split()
+        row.update(code=r["code"], detail=r["detail"], disposition=data.get("disposition"),
+                   elapsedMs=data.get("elapsedMs"), data=data)
+        if self.op is not None and self.cmd in ("config set", "broadcast set"):
+            try:
+                check_write_terminal(r, words, self.admission)
+            except ValueError as exc:
+                return dict(row, outcome="unknown", error=str(exc), admission=self.admission)
+        return dict(row, outcome="success" if successful(r, words, self.admission) else "failed")
 
 
 class Console:
@@ -389,17 +426,12 @@ class Console:
         r = lookup.terminal["data"].get("result")
         if (valid_record(r) and r["session"] is not None and r["phase"] == "done" and r["op"] == op
                 and all(r[key] == old[key] for key in keys)):
-            if old["cmd"] in ("config set", "broadcast set"):
-                data = r["data"]
-                if not matches_saved_write(words, data):
-                    return None
-                if r["code"] == "OK" and data.get("disposition") == "Ok":
-                    try:
-                        require(r, detail=0)
-                        require_write_result(data, data["requested"], old["cmd"] == "broadcast set")
-                    except ValueError:
-                        return None
             admission = old.get("admission")
+            if old["cmd"] in ("config set", "broadcast set"):
+                try:
+                    check_write_terminal(r, words, admission)
+                except ValueError:
+                    return None
             if admission is not None and old["cmd"] in ("read", "readreg", "watch"):
                 if not isinstance(admission, dict) or not same_binding(r["data"], admission):
                     return None
