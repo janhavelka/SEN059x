@@ -17,5 +17,17 @@ endforeach()
 
 add_executable(sen059x_desktop_consumer main.cpp ../main/main.cpp ${sources} ${header_units})
 target_include_directories(sen059x_desktop_consumer PRIVATE "${component}/include")
+file(STRINGS "${component}/library.json" manifest_version REGEX "^[ \t]*\"version\"[ \t]*:")
+if(NOT manifest_version MATCHES "\"([0-9]+)\\.([0-9]+)\\.([0-9]+)(-[0-9A-Za-z.-]+)?\"")
+  message(FATAL_ERROR "Invalid version in the installed library.json")
+endif()
+math(EXPR version_code "${CMAKE_MATCH_1} * 10000 + ${CMAKE_MATCH_2} * 100 + ${CMAKE_MATCH_3}")
+target_compile_definitions(sen059x_desktop_consumer PRIVATE
+  EXPECTED_VERSION=${CMAKE_MATCH_0}
+  EXPECTED_MAJOR=${CMAKE_MATCH_1}
+  EXPECTED_MINOR=${CMAKE_MATCH_2}
+  EXPECTED_PATCH=${CMAKE_MATCH_3}
+  EXPECTED_CODE=${version_code}
+)
 enable_testing()
 add_test(NAME sen059x_installed_api COMMAND sen059x_desktop_consumer)

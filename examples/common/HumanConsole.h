@@ -37,6 +37,9 @@ struct ConsoleIdentity {
   const char* frameworkVersion = nullptr;
   const char* target = nullptr;
   const char* board = nullptr;
+  // Null selects the linked library's build fields. Fixtures can inject an independent identity.
+  const char* libraryRevision = nullptr;
+  const char* libraryStatus = nullptr;
 };
 
 class HumanConsole {

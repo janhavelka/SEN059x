@@ -10,7 +10,6 @@
 #include "ConsoleApplication.h"
 #include "IdfBus.h"
 
-#include <SEN059x/Version.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
 #include <hal/uart_ll.h>
@@ -83,8 +82,8 @@ extern "C" void app_main() {
   static Monitor monitor;
   ESP_ERROR_CHECK(monitor.begin());
   static IdfBus bus;
-  const ConsoleIdentity identity{SEN059x::GIT_COMMIT,   SEN059x::GIT_STATUS, "ESP-IDF",
-                                 esp_get_idf_version(), CONFIG_IDF_TARGET,   "ESP32-S3-DevKitC-1"};
+  const ConsoleIdentity identity{SEN059X_APP_GIT_COMMIT, SEN059X_APP_GIT_STATUS, "ESP-IDF",
+                                 esp_get_idf_version(), CONFIG_IDF_TARGET, "ESP32-S3-DevKitC-1"};
   std::uint64_t bootId;
   esp_fill_random(&bootId, sizeof(bootId));
   static ConsoleApplication<IdfBus> app(bus, monitor, identity, bootId);

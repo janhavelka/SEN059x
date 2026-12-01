@@ -264,8 +264,9 @@ void HumanConsole::identityData() {
       json_.null();
   };
   json_.value("libraryVersion", VERSION);
-  json_.value("libraryRevision", identityField(GIT_COMMIT));
-  dirty("libraryDirty", GIT_STATUS);
+  json_.value("libraryRevision",
+              identityField(identity_.libraryRevision ? identity_.libraryRevision : GIT_COMMIT));
+  dirty("libraryDirty", identity_.libraryStatus ? identity_.libraryStatus : GIT_STATUS);
   json_.value("firmwareRevision", identityField(identity_.firmwareRevision));
   dirty("dirty", identity_.dirty);
   json_.value("framework", identityField(identity_.framework));
@@ -928,8 +929,8 @@ void HumanConsole::dispatch(const char* const* words, std::size_t count) {
         append("\n");
       };
       show("Library version", VERSION);
-      show("Library revision", GIT_COMMIT);
-      show("Library dirty status", GIT_STATUS);
+      show("Library revision", identity_.libraryRevision ? identity_.libraryRevision : GIT_COMMIT);
+      show("Library dirty status", identity_.libraryStatus ? identity_.libraryStatus : GIT_STATUS);
       show("Firmware revision", identity_.firmwareRevision);
       show("Firmware dirty status", identity_.dirty);
       show("Framework", identity_.framework);

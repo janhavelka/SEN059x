@@ -7,3 +7,4 @@ set(sen059x_sources
 list(TRANSFORM sen059x_sources PREPEND "${CMAKE_CURRENT_LIST_DIR}/")
 idf_component_register(SRCS ${sen059x_sources} INCLUDE_DIRS "${CMAKE_CURRENT_LIST_DIR}/include")
 target_compile_features(${COMPONENT_LIB} PUBLIC cxx_std_17)
+set_property(TARGET ${COMPONENT_LIB} PROPERTY SEN059X_SOURCE_ROOT "${CMAKE_CURRENT_LIST_DIR}")

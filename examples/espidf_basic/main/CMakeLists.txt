@@ -18,10 +18,17 @@ foreach(pin SEN059X_RX_GPIO SEN059X_TX_GPIO SEN059X_DE_GPIO)
   endif()
 endforeach()
 
-# Refresh the example's checkout identity even on an incremental SDK build.
+# Resolve provenance from the actual registered component and the example checkout.
+idf_component_get_property(library_target sen059x COMPONENT_LIB)
+get_target_property(library_root ${library_target} SEN059X_SOURCE_ROOT)
+get_filename_component(app_root "${CMAKE_CURRENT_LIST_DIR}/../../.." ABSOLUTE)
+idf_build_get_property(python PYTHON)
+
+# Refresh both identities even on an incremental SDK build.
 set(identity "${CMAKE_CURRENT_BINARY_DIR}/CheckoutIdentity.h")
 add_custom_target(sen059x_console_identity
-  COMMAND "${CMAKE_COMMAND}" "-DOUTPUT=${identity}" -P "${CMAKE_CURRENT_LIST_DIR}/identity.cmake"
+  COMMAND "${python}" "${app_root}/scripts/generate_version.py"
+          build-identity "${library_root}" "${app_root}" "${identity}"
   BYPRODUCTS "${identity}"
   VERBATIM
 )

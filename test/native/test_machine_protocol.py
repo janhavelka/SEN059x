@@ -294,6 +294,45 @@ def passive(executable, transcript):
     assert type(data["ver"]["libraryDirty"]) in (bool, type(None))
 
 
+def version_provenance(executable):
+    version = json.loads((ROOT / "library.json").read_text(encoding="utf-8"))["version"]
+    for revision, status, dirty in (("0123abc", "dirty", True), ("0123def", "unknown", None)):
+        fixture = [executable, "--library-identity", revision, status]
+        human = Script(fixture, False)
+        canonical = human.command("version")
+        alias = human.command("ver")
+        human.run()
+        assert not human.tx
+        assert human.output[canonical] == human.output[alias]
+        expected = {
+            "Library version": version, "Library revision": revision, "Library dirty status": status,
+            "Firmware revision": "abc123", "Firmware dirty status": "clean", "Framework": "native-fw",
+            "Framework version": "1.2", "Target": "host-cpu", "Board": "test-board", "Schema": "1",
+        }
+        rendered = [line for line in human.output[canonical].decode().splitlines() if line.startswith("[I] ")]
+        assert rendered == [f"[I] {field} {value}" for field, value in expected.items()], rendered
+
+        machine = Script(fixture, True)
+        alias = machine.command("ver")
+        machine.run()
+        assert not machine.tx
+        handshake = machine.answer(1)
+        answer = machine.answer(alias)
+        assert (handshake["cmd"], handshake["v"], handshake["boot"], handshake["op"]) == (
+            "session", 1, "1234567890abcdef", None,
+        )
+        assert (answer["cmd"], answer["v"], answer["boot"], answer["op"]) == (
+            "version", 1, handshake["boot"], None,
+        )
+        assert handshake["data"] == answer["data"]
+        expected = {
+            "libraryVersion": version, "libraryRevision": revision, "libraryDirty": dirty,
+            "firmwareRevision": "abc123", "dirty": False, "framework": "native-fw",
+            "frameworkVersion": "1.2", "target": "host-cpu", "board": "test-board",
+        }
+        assert {field: handshake["data"][field] for field in expected} == expected, handshake
+
+
 def session_and_desktop(terminal):
     nonce = b"A_b-" * 8
     inputs = [
@@ -552,6 +591,7 @@ def replay(args):
     assert len(rows) == 20 and len(golden) == 6 and sum(r["function"] == "FC06" for r in rows) == 8
     assert {r["manufacturer_case"] for r in rows if r["manufacturer_case"]} == set(golden)
     session_and_desktop(args.terminal)
+    version_provenance(args.fixture)
     passive(args.fixture, True)
     aliases_and_settings(args.fixture, rows)
     grant_ownership(args.fixture)

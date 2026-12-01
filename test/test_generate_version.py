@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Execute the real version CLI against isolated copies of its input files."""
 
+import importlib.util
 import json
 from pathlib import Path
 import re
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -125,8 +127,11 @@ class VersionGeneratorTests(unittest.TestCase):
         header = self.read("include/SEN059x/Version.h")
         self.assertIn('#define SEN059X_VERSION_STRING "1.2.3-dev.4"', header)
         self.assertIn("VERSION_CODE = 10203;", header)
-        self.run_cli("check")
+        self.assertIn("VERSION_INT = 10203;", header)
         before = self.snapshot()
+        self.run_cli("check")
+        self.run_cli("check")
+        self.assertEqual(before, self.snapshot())
         for malformed in ("1.2.3-dev.04", "1.2.3-dev.", "1.2.3-"):
             self.run_cli("set", malformed, expected=1)
         self.assertEqual(before, self.snapshot())
@@ -166,6 +171,59 @@ class VersionGeneratorTests(unittest.TestCase):
                         self.assertIn(message, result.stderr)
                         self.assertEqual(before, self.snapshot())
             self.write(relative, original)
+
+    def git(self, *args):
+        return subprocess.check_output(
+            ["git", "-c", "user.name=Fixture", "-c", "user.email=fixture@example.invalid",
+             "-c", "commit.gpgsign=false", *args],
+            cwd=self.root, text=True, timeout=15,
+        ).strip()
+
+    def test_build_identity_uses_owning_checkout(self):
+        output = self.root / "build" / "Identity.h"
+        component = self.root / "components" / "sen059x"
+        component.mkdir(parents=True)
+        shutil.copyfile(self.root / "library.json", component / "library.json")
+
+        def verify(library, app, library_commit, library_state, app_commit, app_state):
+            self.run_cli("build-identity", str(library), str(app), str(output))
+            macros = dict(re.findall(r'^#define (\w+) "([^"]+)"$', output.read_text(), re.M))
+            self.assertEqual(macros, {
+                "SEN059X_GIT_COMMIT": library_commit, "SEN059X_GIT_STATUS": library_state,
+                "SEN059X_APP_GIT_COMMIT": app_commit, "SEN059X_APP_GIT_STATUS": app_state,
+            })
+
+        verify(component, self.root, "unknown", "unknown", "unknown", "unknown")
+        self.git("init", "--quiet")
+        self.git("add", "library.json")
+        self.git("commit", "--quiet", "-m", "Fixture")
+        sha = self.git("rev-parse", "--short", "HEAD")
+        verify(self.root, self.root, sha, "clean", sha, "clean")
+        first = output.read_bytes(), output.stat().st_mtime_ns
+        verify(self.root, self.root, sha, "clean", sha, "clean")
+        self.assertEqual(first, (output.read_bytes(), output.stat().st_mtime_ns))
+        verify(component, self.root, "unknown", "unknown", sha, "clean")
+        self.write("library.json", self.read("library.json") + "\n")
+        verify(component, self.root, "unknown", "unknown", sha, "dirty")
+        verify(self.root, self.root, sha, "dirty", sha, "dirty")
+
+    def test_failed_status_preserves_verified_revision(self):
+        spec = importlib.util.spec_from_file_location("generate_version", ROOT / FILES[-1])
+        generator = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(generator)
+        results = (
+            subprocess.CompletedProcess([], 0, str(self.root) + "\n", ""),
+            subprocess.CompletedProcess([], 0, "0ab1234\n", ""),
+            subprocess.CompletedProcess([], 128, " M library.json\n", "status failed"),
+        )
+        output = self.root / "Identity.h"
+        with patch.object(generator.subprocess, "run", side_effect=results) as git:
+            generator._write_build_identity(self.root, self.root, output)
+        self.assertEqual(git.call_args.args[0][-3:], ["status", "--porcelain", "--untracked-files=no"])
+        header = output.read_text()
+        for prefix in ("SEN059X", "SEN059X_APP"):
+            self.assertIn(f'#define {prefix}_GIT_COMMIT "0ab1234"', header)
+            self.assertIn(f'#define {prefix}_GIT_STATUS "unknown"', header)
 
 
 if __name__ == "__main__":

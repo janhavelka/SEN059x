@@ -15,6 +15,8 @@ Standalone commands:
       Update library.json, then synchronize all version outputs.
   set X.Y.Z
       Set an explicit semantic version, then synchronize all version outputs.
+  build-identity LIBRARY_ROOT APP_ROOT OUTPUT
+      Write a build-only header with separate library and application Git fields.
 """
 
 from __future__ import annotations
@@ -117,30 +119,37 @@ def _macro_prefix(namespace: str) -> str:
     return "".join(ch if ch.isalnum() else "_" for ch in namespace).upper()
 
 
-def _get_git_info(project_root: Path) -> Tuple[str, str]:
+def _git_output(root: Path, *args: str) -> Optional[str]:
     try:
-        commit_result = subprocess.run(
-            ["git", "rev-parse", "--short", "HEAD"],
-            cwd=project_root,
+        result = subprocess.run(
+            ["git", "--no-optional-locks", *args],
+            cwd=root,
             capture_output=True,
-            text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=2,
             check=False,
         )
-        commit = commit_result.stdout.strip() if commit_result.returncode == 0 else "unknown"
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.strip() if result.returncode == 0 else None
 
-        status_result = subprocess.run(
-            ["git", "status", "--porcelain", "--untracked-files=no"],
-            cwd=project_root,
-            capture_output=True,
-            text=True,
-            timeout=2,
-            check=False,
-        )
-        git_status = "dirty" if status_result.stdout.strip() else "clean"
-        return commit or "unknown", git_status
-    except Exception:
+
+def _get_git_info(root: Path) -> Tuple[str, str]:
+    # Git discovers enclosing repositories even when root is an installed archive.
+    top_level = _git_output(root, "rev-parse", "--show-toplevel")
+    if not top_level or Path(top_level).resolve() != root.resolve():
         return "unknown", "unknown"
+    commit = _git_output(root, "rev-parse", "--short", "HEAD")
+    if not commit or not re.fullmatch(r"[a-f0-9]{4,64}", commit):
+        return "unknown", "unknown"
+    changes = _git_output(root, "status", "--porcelain", "--untracked-files=no")
+    return commit, "unknown" if changes is None else ("dirty" if changes else "clean")
+
+
+def _git_defines(prefix: str, info: Tuple[str, str]) -> Dict[str, str]:
+    commit, status = info
+    return {f"{prefix}_GIT_COMMIT": commit, f"{prefix}_GIT_STATUS": status}
 
 
 def _cpp_string_literal(value: str) -> str:
@@ -152,15 +161,31 @@ def _append_build_metadata_defines(namespace: str, project_root: Path) -> None:
     if ENV is None:
         return
 
-    git_commit, git_status = _get_git_info(project_root)
-    prefix = _macro_prefix(namespace)
+    library = _get_git_info(project_root)
+    defines = _git_defines(_macro_prefix(namespace), library)
+    app_path = ENV.GetProjectOption("custom_app_source_root", "")
+    if app_path:
+        app_root = (Path(ENV.subst("$PROJECT_DIR")) / app_path).resolve()
+        app = library if app_root == project_root.resolve() else _get_git_info(app_root)
+        defines.update(_git_defines("SEN059X_APP", app))
 
-    ENV.Append(
-        CPPDEFINES=[
-            (f"{prefix}_GIT_COMMIT", _cpp_string_literal(git_commit)),
-            (f"{prefix}_GIT_STATUS", _cpp_string_literal(git_status)),
-        ]
+    existing = ENV.ParseFlags(ENV.get("BUILD_FLAGS", []))["CPPDEFINES"] + ENV.get("CPPDEFINES", [])
+    for define in existing:
+        defines.pop(define if isinstance(define, str) else define[0], None)
+    ENV.Append(CPPDEFINES=[(name, _cpp_string_literal(value)) for name, value in defines.items()])
+
+
+def _write_build_identity(library_root: Path, app_root: Path, output: Path) -> None:
+    library = _get_git_info(library_root)
+    app = library if app_root.resolve() == library_root.resolve() else _get_git_info(app_root)
+    defines = _git_defines("SEN059X", library)
+    defines.update(_git_defines("SEN059X_APP", app))
+    expected = "#pragma once\n" + "".join(
+        f'#ifndef {name}\n#define {name} "{value}"\n#endif\n'
+        for name, value in defines.items()
     )
+    if not output.exists() or _read_text(output) != expected:
+        _write_text(output, expected)
 
 
 def _render_version_header(namespace: str, version: str) -> str:
@@ -337,17 +362,24 @@ def _usage() -> str:
         "  scripts/generate_version.py sync\n"
         "  scripts/generate_version.py check\n"
         "  scripts/generate_version.py bump patch|minor|major\n"
-        "  scripts/generate_version.py set X.Y.Z"
+        "  scripts/generate_version.py set X.Y.Z\n"
+        "  scripts/generate_version.py build-identity LIBRARY_ROOT APP_ROOT OUTPUT"
     )
 
 
 def main(args: List[str]) -> int:
+    if args and args[0] == "build-identity":
+        if len(args) != 4:
+            print(_usage(), file=sys.stderr)
+            return 2
+        _write_build_identity(*(Path(path) for path in args[1:]))
+        return 0
+
     project_root = _find_project_root()
-    namespace = _resolve_namespace_dir(project_root).name
-    _append_build_metadata_defines(namespace, project_root)
 
     if not args:
         _sync_outputs(project_root, check_only=False, quiet=True)
+        _append_build_metadata_defines(_resolve_namespace_dir(project_root).name, project_root)
         return 0
 
     command = args[0]

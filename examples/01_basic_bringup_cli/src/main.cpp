@@ -8,7 +8,6 @@
 #include "ArduinoApplication.h"
 #include "ArduinoBus.h"
 
-#include <SEN059x/Version.h>
 #include <hal/uart_ll.h>
 
 namespace {
@@ -47,8 +46,8 @@ void setup() {
 #if ARDUINO_USB_CDC_ON_BOOT
   Serial.setTxTimeoutMs(0);
 #endif
-  const ConsoleIdentity identity{SEN059x::GIT_COMMIT,     SEN059x::GIT_STATUS, "Arduino-ESP32",
-                                 ESP_ARDUINO_VERSION_STR, CONFIG_IDF_TARGET,   ARDUINO_BOARD};
+  const ConsoleIdentity identity{SEN059X_APP_GIT_COMMIT, SEN059X_APP_GIT_STATUS, "Arduino-ESP32",
+                                 ESP_ARDUINO_VERSION_STR, CONFIG_IDF_TARGET, ARDUINO_BOARD};
   std::uint64_t boot;
   esp_fill_random(&boot, sizeof(boot));
   app.emplace(bus, monitor, identity, boot);

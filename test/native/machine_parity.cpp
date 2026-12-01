@@ -37,6 +37,8 @@ struct RecordingPort : scheduler_test::Port {
 };
 
 struct DispatcherTerminal : TestTerminal<RecordingPort> {
+  using TestTerminal<RecordingPort>::TestTerminal;
+
   void input(const std::string& line) {
     for (unsigned char byte : line) {
       CHECK(console.feed(byte));
@@ -182,6 +184,11 @@ int replay(Terminal& terminal) {
 }  // namespace
 
 int main(int argc, char** argv) {
+  if (argc == 4 && std::string(argv[1]) == "--library-identity") {
+    DispatcherTerminal terminal{
+        {"abc123", "clean", "native-fw", "1.2", "host-cpu", "test-board", argv[2], argv[3]}};
+    return replay(terminal);
+  }
   if (argc >= 2) {
     CHECK(argc == 2 || (argc == 3 && std::string(argv[2]) == "--new-boot"));
     ApplicationTerminal terminal(argv[1], argc == 2 ? 0x1234567890abcdefULL : 2);
