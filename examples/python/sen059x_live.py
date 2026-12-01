@@ -5,12 +5,22 @@ import argparse
 import json
 import sys
 
-from sen059x_console import Console, SerialStream
+from sen059x_console import BAUD_RATES, Console, SerialStream, require, require_write_result
 
 
 REGISTERS = {"address": 0x0200, "baud": 0x0201, "polarity": 0x0205, "threshold": 0x0206,
              "angle": 0x0208, "uart-unit": 0x0209, "noise": 0x021A, "range": 0x021F}
-RATES = (4800, 9600, 14400, 19200, 38400, 57600, 76800, 115200)
+# Schema-1 config read values emitted by settingWordDescription in SettingDescriptors.cpp.
+LEVEL_LABELS = {
+    "SEN0591": ("about 30 deg", "about 40 deg", "about 50 deg", "about 60 deg"),
+    "SEN0592": ("about 40 deg single, 45 deg dual horizontal, 60 deg dual vertical",
+                "about 45 deg single, 50 deg dual horizontal, 65 deg dual vertical",
+                "about 55 deg single, 55 deg dual horizontal, 70 deg dual vertical",
+                "about 65 deg single, 65 deg dual horizontal, 80 deg dual vertical"),
+    "noise": ("battery supply", "high-frequency supply noise (USB)", "long USB power cable",
+              "switching supply", "switching supply with environmental interference (routine use discouraged)"),
+    "range": ("about 50 cm", "about 150 cm", "about 250 cm", "about 350 cm", "about 500 cm"),
+}
 
 
 def operator_value(key, word, model, isolated):
@@ -22,7 +32,7 @@ def operator_value(key, word, model, isolated):
     if type(word) is not int or not low <= word <= high:
         raise ValueError(f"{key} word {word!r} is outside the writable range {low}..{high}")
     if key == "baud":
-        return str(RATES[word - 2])
+        return str(BAUD_RATES[word - 2])
     if key == "uart-unit":
         return ("mm", "us")[word]
     return str(word)
@@ -30,21 +40,10 @@ def operator_value(key, word, model, isolated):
 
 def requested_word(key, value):
     if key == "baud":
-        return 2 + RATES.index(int(value))
+        return 2 + BAUD_RATES.index(int(value))
     if key == "uart-unit":
         return ("mm", "us").index(value)
     return int(value)
-
-
-def require(data, **fields):
-    for key, expected in fields.items():
-        actual = data.get(key)
-        if key not in data or type(actual) is not type(expected):
-            raise ValueError(f"{key}: expected {expected!r}, received {actual!r}")
-        if isinstance(expected, dict):
-            require(actual, **expected)  # Reject JSON booleans in numeric endpoint fields.
-        elif actual != expected:
-            raise ValueError(f"{key}: expected {expected!r}, received {actual!r}")
 
 
 def run(client, args, journal):
@@ -66,6 +65,7 @@ def run(client, args, journal):
                 raise ValueError(f"{previous.command}: {previous.error}")
         if row["outcome"] != "success":
             raise ValueError(f'{request.command}: {row["outcome"]} ({row.get("code")})')
+        require(row, detail=0)
         return row["data"]
 
     def command(text, *, job=None):
@@ -84,8 +84,18 @@ def run(client, args, journal):
         data = command("config read " + args.key, job=job)
         require(data, valid=True, trusted=True, endpoint=at, transfers=1, attempts=1)
         raw = data.get("raw")
-        if type(raw) is not int or not 0 <= raw <= 65535:
-            raise ValueError("invalid addressed observation")
+        # Validate the word's writable range before using it as a level or a restoration value.
+        value = operator_value(args.key, raw, args.model, args.isolated)
+        if args.key in ("address", "threshold", "baud"):
+            decoded = int(value)
+        elif args.key == "uart-unit":
+            decoded = value
+        elif args.key == "polarity":
+            decoded = ("low below threshold", "high below threshold")[raw]
+        else:
+            labels = LEVEL_LABELS[args.model if args.key == "angle" else args.key]
+            decoded = labels[raw - 1]
+        require(data, value=decoded)
         report["lastVerified"] = dict(endpoint=at, key=args.key, word=raw)
         return raw
 
@@ -105,14 +115,8 @@ def run(client, args, journal):
         report["pendingChange"] = plan
         journal(dict(pendingChange=plan, original=report["original"]))
         result = command(preview + " confirm", job=dict(**plan, **at))
-        transfers = 1 if vendor else 2
-        require(result, transfers=transfers, attempts=transfers, acknowledged=not vendor,
-                verified=not vendor, effectUncertain=vendor, observed=None if vendor else word,
-                writeTx="complete", txCode="OK", txDetail=0, cleanupCode="OK", settlementRequired=False,
-                ackOrigin="unknown" if vendor else "device")
+        require_write_result(result, word, vendor)
         if vendor:
-            if any(result.get(key) is not None for key in ("ackCode", "ackDetail", "readback")):
-                raise ValueError("send-only result reports an acknowledgement or readback")
             if intended["address"] != at["address"]:
                 require(command(f'useaddr {intended["address"]}'), **intended)
             if intended["baud"] != at["baud"]:
@@ -121,8 +125,6 @@ def run(client, args, journal):
             if observed != word:
                 raise ValueError(f"separate addressed verification returned {observed}, expected {word}")
         else:
-            require(result, ackCode="OK", ackDetail=0, readback={"code": "OK", "detail": 0},
-                    endpointTrusted=True)
             report["lastVerified"] = dict(endpoint=intended, key=args.key, word=word)
         report["pendingChange"] = None
         return intended
@@ -171,7 +173,7 @@ def main(argv=None):
     parser.add_argument("--fixture", required=True, help="physical unit and fixture identifier")
     parser.add_argument("--model", required=True, choices=("SEN0591", "SEN0592"))
     parser.add_argument("--address", required=True, type=int)
-    parser.add_argument("--sensor-baud", required=True, type=int, choices=RATES)
+    parser.add_argument("--sensor-baud", required=True, type=int, choices=BAUD_RATES)
     parser.add_argument("--isolated", action="store_true", help="declare one physically isolated unit")
     parser.add_argument("--timeout", type=float, default=3, help="seconds per console request")
     suites = parser.add_subparsers(dest="suite", required=True)

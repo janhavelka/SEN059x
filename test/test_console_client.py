@@ -26,6 +26,18 @@ def wire(record, **changes):
     return b"SEN059X " + json.dumps(dict(record, **changes), ensure_ascii=False).encode() + b"\n"
 
 
+def write_result(key, word, *, vendor=False):
+    count = 1 if vendor else 2
+    data = dict(key=key, requested=word, scope="send-only" if vendor else "addressed",
+                disposition="Ok", attempts=count, transfers=count, observed=None if vendor else word,
+                verified=not vendor, acknowledged=not vendor, effectUncertain=vendor, writeTx="complete",
+                txCode="OK", txDetail=0, cleanupCode="OK", cleanupDetail=0, settlementRequired=False,
+                primary={"code": "OK", "detail": 0}, ackOrigin="unknown" if vendor else "device")
+    if not vendor:
+        data.update(ackCode="OK", ackDetail=0, endpointTrusted=True, readback={"code": "OK", "detail": 0})
+    return data
+
+
 class Port:
     """Deliver queued chunks, then stall until the caller's read timeout."""
 
@@ -296,8 +308,7 @@ class ConsoleTests(unittest.TestCase):
         port, client = self.attached()
         accept = dict(ADMISSION, cmd="config set", req=2, op=17)
         verified = dict(accept, phase="done", code="OK", detail=0,
-                        data={"disposition": "Ok", "verified": True, "observed": 750,
-                              "key": "threshold", "scope": "addressed", "requested": 750})
+                        data=write_result("threshold", 750))
         port.chunks = [wire(accept), wire(verified, session="old")]
         old = client.command(cmd).summary()
         self.assertEqual((old["op"], old["outcome"]), (17, "unknown"))
@@ -320,7 +331,7 @@ class ConsoleTests(unittest.TestCase):
     def test_retained_write_uses_operator_units_and_aliases(self):
         cases = (("setaddr 7 confirm", {"key": "address", "scope": "addressed", "requested": 7}),
                  ("setbaud 9600 confirm", {"key": "baud", "scope": "addressed",
-                                           "requested": 4, "newEndpoint": {"baud": 9600}}),
+                                           "requested": 3, "newEndpoint": {"baud": 9600}}),
                  ("broadcast set uart-unit mm confirm", {"key": "uart-unit", "scope": "send-only", "requested": 0}),
                  ("config set uart-unit us confirm", {"key": "uart-unit", "scope": "addressed", "requested": 1}))
         for command, data in cases:
@@ -329,6 +340,36 @@ class ConsoleTests(unittest.TestCase):
                 words = command.split()
                 words[-2] = "4"
                 self.assertFalse(console.matches_saved_write(words, data))
+
+    def test_baud_reconciliation_requires_register_word_and_endpoint_rate(self):
+        old = dict(command="setbaud 9600 confirm", cmd="config set", session="bench_A",
+                   boot=ATTACH["boot"], req=5, op=2)
+        for word, rate, observed, expected in ((3, 9600, 3, True), (4, 9600, 4, False),
+                                               (3, 9600, 4, False), (3, 14400, 3, False),
+                                               (3.0, 9600, 3, False), (3, 9600.0, 3, False)):
+            with self.subTest(word=word, rate=rate, observed=observed):
+                port, client = self.attached("bench_B")
+                data = write_result("baud", word)
+                data.update(newEndpoint={"baud": rate}, observed=observed)
+                terminal = dict(DONE, cmd=old["cmd"], req=5, op=2, data=data)
+                port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
+                               wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": terminal})]
+                self.assertEqual(client.reconcile(old), terminal if expected else None)
+                self.assertEqual(port.writes, [b"@1 session bench_B\n", b"@2 job status\n", b"@3 result 2\n"])
+
+    def test_retained_send_only_cannot_claim_readback(self):
+        old = dict(command="broadcast set baud 9600 confirm", cmd="broadcast set", session="bench_A",
+                   boot=ATTACH["boot"], req=5, op=2)
+        for observed in (None, 3, 4):
+            with self.subTest(observed=observed):
+                port, client = self.attached("bench_B")
+                data = write_result("baud", 3, vendor=True)
+                data.update(newEndpoint={"baud": 9600}, observed=observed)
+                terminal = dict(DONE, cmd=old["cmd"], req=5, op=2, data=data)
+                port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
+                               wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": terminal})]
+                self.assertEqual(client.reconcile(old), terminal if observed is None else None)
+                self.assertEqual(port.writes, [b"@1 session bench_B\n", b"@2 job status\n", b"@3 result 2\n"])
 
     def test_saved_read_binding_survives_reconnection(self):
         port, client = self.attached()

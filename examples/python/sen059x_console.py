@@ -14,6 +14,8 @@ import time
 PREFIX = b"SEN059X "
 MAX_RECORD = 2048  # Includes prefix and LF.
 MAX_REQ = 2**32 - 1
+# Both SKUs, register 0x0201, DFRobot CN table 2. Words 2 through 9 are in rate order.
+BAUD_RATES = (4800, 9600, 14400, 19200, 38400, 57600, 76800, 115200)
 NONCE = re.compile(r"[A-Za-z0-9_-]{1,32}")
 ALIASES = {"?": "help", "ver": "version", "sample": "latest", "stop": "cancel",
            "diag": "diagnose", "readbaud": "config read", "setaddr": "config set",
@@ -111,6 +113,33 @@ def same_binding(left, right):
                and left[k] == right[k] for k in BINDING)
 
 
+def require(data, **fields):
+    """Check selected machine fields recursively, including their JSON types."""
+    for key, expected in fields.items():
+        actual = data.get(key)
+        if key not in data or type(actual) is not type(expected):
+            raise ValueError(f"{key}: expected {expected!r}, received {actual!r}")
+        if isinstance(expected, dict):
+            require(actual, **expected)
+        elif actual != expected:
+            raise ValueError(f"{key}: expected {expected!r}, received {actual!r}")
+
+
+def require_write_result(data, word, vendor):
+    """Check the wire and readback evidence of an otherwise successful confirmed write."""
+    transfers = 1 if vendor else 2
+    require(data, transfers=transfers, attempts=transfers, acknowledged=not vendor,
+            verified=not vendor, effectUncertain=vendor, observed=None if vendor else word,
+            writeTx="complete", txCode="OK", txDetail=0, primary={"code": "OK", "detail": 0},
+            cleanupCode="OK", cleanupDetail=0, settlementRequired=False,
+            ackOrigin="unknown" if vendor else "device")
+    if vendor:
+        if any(data.get(key) is not None for key in ("ackCode", "ackDetail", "readback")):
+            raise ValueError("send-only result reports an acknowledgement or readback")
+    else:
+        require(data, ackCode="OK", ackDetail=0, readback={"code": "OK", "detail": 0}, endpointTrusted=True)
+
+
 def matches_saved_write(words, data):
     """Compare the operator's saved arguments with the write plan retained by the firmware."""
     if words[0] in ("setaddr", "setbaud") and len(words) == 3:
@@ -124,12 +153,18 @@ def matches_saved_write(words, data):
     if words[-1] != "confirm" or key != data.get("key") or scope != data.get("scope"):
         return False
     requested = data.get("requested")
+    if type(requested) is not int:
+        return False
     if key == "uart-unit":
-        return type(requested) is int and {"mm": 0, "us": 1}.get(value) == requested
+        return {"mm": 0, "us": 1}.get(value) == requested
+    if not re.fullmatch(r"[0-9]{1,64}", value):
+        return False
     if key == "baud":
         endpoint = data.get("newEndpoint")
-        requested = endpoint.get("baud") if isinstance(endpoint, dict) else None
-    return type(requested) is int and re.fullmatch(r"[0-9]{1,64}", value) is not None and int(value) == requested
+        return (2 <= requested < 2 + len(BAUD_RATES) and isinstance(endpoint, dict)
+                and type(endpoint.get("baud")) is int
+                and BAUD_RATES[requested - 2] == endpoint["baud"] == int(value))
+    return int(value) == requested
 
 
 def successful(record, words, admission):
@@ -354,8 +389,16 @@ class Console:
         r = lookup.terminal["data"].get("result")
         if (valid_record(r) and r["session"] is not None and r["phase"] == "done" and r["op"] == op
                 and all(r[key] == old[key] for key in keys)):
-            if old["cmd"] in ("config set", "broadcast set") and not matches_saved_write(words, r["data"]):
-                return None
+            if old["cmd"] in ("config set", "broadcast set"):
+                data = r["data"]
+                if not matches_saved_write(words, data):
+                    return None
+                if r["code"] == "OK" and data.get("disposition") == "Ok":
+                    try:
+                        require(r, detail=0)
+                        require_write_result(data, data["requested"], old["cmd"] == "broadcast set")
+                    except ValueError:
+                        return None
             admission = old.get("admission")
             if admission is not None and old["cmd"] in ("read", "readreg", "watch"):
                 if not isinstance(admission, dict) or not same_binding(r["data"], admission):
