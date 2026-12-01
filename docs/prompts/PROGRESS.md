@@ -36,7 +36,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 23 | `runner-client` | Complete |
 | 24 | `runner-evidence` | Complete |
 | 24A | `runner-audit` | Complete |
-| 25 | `package-exports` | In progress |
+| 25 | `package-exports` | Complete |
 | 26 | `version-provenance` | Planned |
 | 27 | `verified-package` | Planned |
 | 27A | `package-audit` | Planned |
@@ -2667,3 +2667,18 @@ The review covered the 14 phase-b paths staged on `b554d11a2ce7f87d4d8582fede127
 **Recheck.** Set `$r='C:/esp/build/sen059x-loop/25c-163715/lead'`. Using the phase-b pack commands, the corrected checker passed the default PlatformIO operation and both fresh installations. PlatformIO 6.1.19 produced `pio.tar.gz`, SHA-256 `a2e4b7ae5c4b71a7eabf5d26888c67dbd3b8e305858da164a8ec9a496d2b02fc`. Compote 2.5.2 produced `pack/sen059x_0.0.0-dev.0.tgz`, SHA-256 `c227d04860f37e5c11915cc29d422e43ba3348f421c36d39e4425497218badf1`. Each archive supplied its own `pio` or `native` project. Strict C++17 compiled all 12 header units per project, linked the desktop executable and passed CTest 1/1 in each `host-build`. Both documented per-consumer `sdk-build` directories linked the ESP32-S3 ELF on local ESP-IDF `v5.5.5-dirty`. `python -B "$r/verify-consumers.py"` checked all installed bytes, compilation paths and linked codec and health symbols. [Build commands](../IDF_PORT.md#build-the-package-consumers)
 
 **Failure controls.** Both real annotated archives passed, with and without an explicit root path. `python -B "$r/check-provenance.py"` accepted both forms and rejected a missing or short SHA, an unknown field, and a foreign or null path. The phase-b archive controls still rejected a missing header, duplicate member, changed SDK pin, duplicate key and unexpected directory. The lead separately confirmed that removing `Stats.h` prevented installation. Python discovery passed 71/71. Phase d still requires wrapper recovery, acceptance and CI at the published implementation SHA. The per-SKU physical gaps in 09A and 24A remain open.
+
+### 25 — Installed package acceptance, phase d
+
+**Complete.** `package-exports` covers `b554d11a2ce7f87d4d8582fede127a52e0903654..bd1866396032ecfcc61b3055e7c956f2c6fa8b56`. The wrapper recovered the 14-path change, including the private header deletion, and verified clean `main` and `origin/main` at the latter SHA. Acceptance receipt `20261201-165758-acceptance-43636` passed whitespace, native configure, native build and 35/35 CTests in `local-verification/host`. The `verify` and `idf-consumer` CI jobs passed on the same SHA, including the PlatformIO 6.2.0 archive check and the archived component's ESP32-S3 link in the pinned ESP-IDF 5.5.5 container. [Exact-revision CI](https://github.com/janhavelka/SEN059x/actions/runs/46685393247)
+
+**Archive and consumer results.** With `$r='C:/esp/build/sen059x-loop/25c-163715/lead'`, `python -B scripts/check_package.py --archive <path>` verified both retained archives against the published checkout. Each contained 12 public headers, 12 compiled sources and six metadata and notice files. Compote's manifest reserialization matched the source data. The phase-c pack and install commands produced the following results.
+
+| Archive under `$r` | SHA-256 | Desktop C++17 | ESP32-S3 |
+| --- | --- | --- | --- |
+| `pio.tar.gz` (PlatformIO 6.1.19) | `a2e4b7ae5c4b71a7eabf5d26888c67dbd3b8e305858da164a8ec9a496d2b02fc` | `pio/host-build`, 1/1 | `pio/sdk-build`, linked |
+| `pack/sen059x_0.0.0-dev.0.tgz` (Compote 2.5.2) | `c227d04860f37e5c11915cc29d422e43ba3348f421c36d39e4425497218badf1` | `native/host-build`, 1/1 | `native/sdk-build`, linked |
+
+The lead reran `ctest --test-dir "$r/<format>/host-build" -C Release --output-on-failure` for each strict GCC 15.1.0 desktop build. `python -B "$r/verify-consumers.py"` rechecked installed bytes, 12 compiled source paths per lane, all 12 desktop header units and the request, reply and passive health symbols in both local `v5.5.5-dirty` ESP32-S3 link maps. Both projects' fixture files matched the published checkout. The lead reran `check-provenance.py` and the phase-b `archive-controls.py`. The missing `DeviceHealth.h` control was rejected before installation, and the duplicate member, invalid manifest and unsafe directory controls all failed as expected. The independent consumer evidence under `25c-163715/consumer` also records separate desktop executions, SDK links and the `Stats.h` omission control.
+
+**Audit and handoff.** Phase c fixed commit-only Compote metadata handling and the Python hashing compatibility in `scripts/check_package.py`, plus the SDK build-directory collision in `docs/IDF_PORT.md`. Two fresh parallel reviews of the published diff checked the source inventory, scope, correctness, edge cases, tests and simplicity. They found no additional issue requiring a fix. Stage 26 can consume `package-exports`. Physical observations for SEN0591 and SEN0592 remain open in 09A and 24A.
