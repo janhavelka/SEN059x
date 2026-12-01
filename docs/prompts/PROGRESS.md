@@ -35,7 +35,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 22A | `idf-audit` | Complete |
 | 23 | `runner-client` | Complete |
 | 24 | `runner-evidence` | Complete |
-| 24A | `runner-audit` | In progress |
+| 24A | `runner-audit` | Complete |
 | 25 | `package-exports` | Planned |
 | 26 | `version-provenance` | Planned |
 | 27 | `verified-package` | Planned |
@@ -2611,3 +2611,17 @@ The wrapper verified clean `main` at `9ae2f4e6a17afbbddc25546193b9fa1eafb90c8c`.
 Run `python -B test/native/run_fault_campaign.py --build-dir "$b/24b-135122/host" --output "$d/campaign-fixed.jsonl"` in the Release Ninja/MinGW lane. Both the clean baseline (`campaign.jsonl`) and edited tree (`campaign-fixed.jsonl`) passed all 1,758 rows across 543 transcripts: 468 addressed, 1,074 vendor, 162 block and 54 fault cases. The latter records dirty `9ae2f4e`. Run `python -B "$d/inventory-fixed.py"`, `python -B "$d/faults-fixed.py"` and `python -B "$b/24d-faults/verify_at_boundary.py"` for its wire inventory, fragmented replies, reboot mutation and exact expiry checks. The three phase-24 ELF hashes and embedded profile identities above matched the accepted `a43fd71` builds.
 
 Phase d needs wrapper acceptance and CI at the new checked revision. For **each of SEN0591 and SEN0592**, board execution, physical block results, commissioning/restoration, mode effects and power-cycle persistence still require an identified authorized fixture.
+
+### 24A — Runner audit acceptance
+
+`runner-audit` passed on clean `669d92ae00a1343f2327bdd09aa5e7cca41cb345` for the range starting at `ee26f2a`. Wrapper receipt `20261201-155124-acceptance-31688` passed whitespace, native configure/build and all 35 native tests. Python discovery passed 71/71. The `verify` and `idf-consumer` CI jobs passed on the same SHA, with runner evidence in artifact `15501062903`. Three fresh parallel reviewers examined the integrated corrections from phases b and c. None found a further defect requiring a source change. [CI run 46672186544](https://github.com/janhavelka/SEN059x/actions/runs/46672186544)
+
+| Independent review | Acceptance evidence |
+| --- | --- |
+| Client implementation and stream edge cases | The quick-start replay matched all 4,529 captured dispatcher bytes and returned a fresh 751 mm in 10 simulated ms. The unchanged threshold write succeeded directly and passively. Changing the register, model, binding generation, destination, observed word or old endpoint left both paths unknown. The retained failure preserved `CONFIG_MISMATCH/4` and the signed failure test preserved `IO/-311`. A stale success and delayed matching terminal after reboot earned no write credit. Exactly one confirmation was sent and a fresh passive query succeeded. |
+| Operation coverage and fault tests | The independent frame inventory passed 1,758/1,758 cases in 543 host transcripts. Each SKU/profile pair covered 20 addressed operations, eight vendor keys and 18 contiguous blocks. Expiry before TX kept threshold 100 trusted with zero frames. Expiry during verification emitted one FC06 and one FC03 and left 100 historical. Both preserved the previous 751 mm and served a later 752 mm read. Verification succeeded at 108,392 µs and expired at 108,393 µs in all six pairs. |
+| Scope and simplicity | The two clients share write validation and register definitions. The campaign checks emitted frames independently and replays dispatcher bytes through the shipping client. All 32 retained-write controls, 32 injected change/restoration controls, two block reads and 35 labelled vendor targets passed. Both wrong-SKU label controls stopped before confirmation. |
+
+Set `$b='C:/esp/build/sen059x-loop'` and `$d="$b/24Ad-155122"` from the repository root. Reproduce the clean capture with `python -B test/native/run_fault_campaign.py --build-dir "$b/24b-135122/host" --output "$d/campaign.jsonl"`. Run `python -B "$d/inventory.py"` and `python -B "$d/faults.py"` for the wire inventory and reboot-invalidation challenge. The expected and observed totals were 468 addressed, 1,074 vendor, 162 block and 54 fault cases. Recheck the retained threshold write with `python -B "$b/24Ac-153706/write-check.py" --fixed` and the expiry boundary with `python -B "$b/24d-faults/verify_at_boundary.py"`.
+
+The three retained ESP32-S3 ELF hashes matched the accepted `a43fd71` builds listed under prompt 24 for Arduino 3.3.12, FieldCore-compatible Arduino 3.3.11 and native ESP-IDF 5.5.5. For SEN0591 and SEN0592 separately, board execution, physical raw-block results, commissioning/restoration, mode effects and power-cycle persistence remain open pending an identified authorized fixture. The next ready prompt is 25, `package-exports`.
