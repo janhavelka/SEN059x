@@ -40,7 +40,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 26 | `version-provenance` | Complete |
 | 27 | `verified-package` | Complete |
 | 27A | `package-audit` | Complete |
-| 28 | `bench-measurements` | In progress |
+| 28 | `bench-measurements` | Blocked |
 | 29 | `bench-commissioning` | Planned |
 | 30 | `bench-shared-bus` | Planned |
 | 30A | `bench-audit` | Planned |
@@ -3022,3 +3022,11 @@ The wrapper published the phase-b ledger as `aa2bb1e3c0c195bb341c6f206ffc79b9afb
 The probe self-test and `python -B -m unittest discover -s test -p test_frame_sources.py -v` passed. The retained `C:/esp/build/sen059x-loop/24Ad-155122/campaign.jsonl` at `669d92a` contains 1,758 passing host cases and 543 transcripts. All six SKU/profile pairs include the 12 reads and `readregs 0x0200 2`. Rerunning the historical `inventory.py` stopped at its binary hash check. The current `machine_parity.exe` and `idf_monitor.exe` in its referenced build directory differ from the recorded hashes. The counts above were checked directly in the retained JSONL. The original binary verification is recorded in the [24A acceptance run](https://github.com/janhavelka/SEN059x/actions/runs/46672186544).
 
 The dispatch and fixture records still identify no marked unit with a known endpoint and read authorization. Each SKU remains at 0/4 physical measurement reads, 0/8 configuration reads and 0/1 block reads. There is no physical trace for either board application or the USB probe from which to establish target uncertainty, no-return behavior, cold encoding, active range level or wire timing. Phase d owns acceptance and the ledger disposition.
+
+### 28 — Read-only bench disposition, phase d
+
+**Blocked.** SEN0591 (3 m) and SEN0592 (5 m) each have zero physical sessions across Arduino, native IDF and the direct probe. Each phase-b row remains open at 0/4 measurement reads, 0/8 configuration reads and 0/1 configuration block reads. The current dispatch and fixture records supply no marked unit, known endpoint or read authorization for either SKU. To resume one row, identify its unit and authorization, verify supply and wiring, and record the build, target and temperature references, uncertainty and clock precision with that fixture's raw captures. The phase-a procedure lists the commands and timing observations.
+
+The wrapper published the phase-c ledger on synchronized `main` at `0175a5731842b9c595d8583271490216af14f554`. Acceptance receipt `20261201-225053-acceptance-52148` passed whitespace, Release Ninja configure/build and all 35 native tests. All 11 CI jobs passed on the same revision. The probe self-test, published-frame comparison across four manuals and smoke replay passed. Two fresh reviewers checked the source limits, uncertain conditions, runner coverage and fixture records. The lead verified the 751 mm manufacturer example, the 10 simulated ms in the SEN0592 replay, and the 12 reads plus the configuration block in each of the six host SKU/profile combinations. No review finding required a source change. [CI run 46753373090](https://github.com/janhavelka/SEN059x/actions/runs/46753373090)
+
+Raw replies, measured near/far error and uncertainty, no-return and subzero observations, range setting and wire timing distributions await a physical run for each SKU. Prompt 29 can enter planning using its independent runner prerequisites. [Sequence](SEQUENCE.json)
