@@ -51,6 +51,8 @@ struct DispatcherTerminal : TestTerminal<RecordingPort> {
       flush();
     }
   }
+
+  void admit(const std::string& line) { input(line); }
 };
 
 struct ApplicationMonitor : ConsoleStream {
@@ -73,10 +75,11 @@ struct ApplicationTerminal {
   Sink& sink = monitor.capture;
   ArduinoApplication<RecordingPort> app;
 
-  explicit ApplicationTerminal(const char* frameworkVersion)
-      : app(port, monitor, {"abc123", "clean", "Arduino-ESP32", frameworkVersion, "esp32s3",
-                            "Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)"},
-            0x1234567890abcdefULL) {
+  ApplicationTerminal(const char* frameworkVersion, std::uint64_t boot)
+      : app(port, monitor,
+            {"abc123", "clean", "Arduino-ESP32", frameworkVersion, "esp32s3",
+             "Espressif ESP32-S3-DevKitC-1-N8 (8 MB QD, No PSRAM)"},
+            boot) {
     CHECK(app.begin());
     pump();
     CHECK(port.writes.empty() && port.baud == 115200 && !port.transmitting);
@@ -84,6 +87,15 @@ struct ApplicationTerminal {
   }
 
   void input(const std::string& line) { monitor.input += line; }
+
+  void admit(const std::string& line) {
+    input(line);
+    // Stop after the newline reaches the dispatcher, before the next owner service.
+    for (unsigned i = 0; i < 256 && monitor.cursor < monitor.input.size(); ++i) {
+      app.service();
+    }
+    CHECK(monitor.cursor == monitor.input.size());
+  }
 
   void pump() {
     // Leave the clock fixed while servicing buffered console bytes and UART events.
@@ -107,7 +119,9 @@ int replay(Terminal& terminal) {
   dumpOutput(terminal.sink.output);
   for (std::string line; std::getline(std::cin, line);) {
     terminal.sink.output.clear();
-    if (!line.empty() && (line.front() == '>' || line.front() == '!')) {
+    if (!line.empty() && line.front() == '^') {
+      terminal.admit(line.substr(1) + "\n");
+    } else if (!line.empty() && (line.front() == '>' || line.front() == '!')) {
       terminal.input(line.substr(1) + "\n");
       if (line.front() == '>') {
         terminal.pump();
@@ -130,6 +144,20 @@ int replay(Terminal& terminal) {
         CHECK(!reply.empty() && !terminal.port.transmitting);
         terminal.port.expectBlockRead = action == "rx-block";
         terminal.port.deliver(std::move(reply));
+      } else if (action == "hold-drain") {
+        terminal.port.drained = false;
+      } else if (action == "release-drain") {
+        terminal.port.drained = true;
+      } else if (action == "expect-de") {
+        bool expected = false;
+        CHECK(input >> expected);
+        CHECK(terminal.port.transmitting == expected);
+      } else if (action == "baud-error") {
+        std::int32_t detail = 0;
+        CHECK(input >> detail);
+        terminal.port.configureStatus =
+            detail ? SEN059x::Status{SEN059x::Err::IO, detail, "injected baud failure"}
+                   : SEN059x::Ok();
       } else if (action == "limit") {
         CHECK(input >> terminal.sink.limit);
       } else if (action == "escaped-drain-fault") {
@@ -154,8 +182,9 @@ int replay(Terminal& terminal) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  if (argc == 2) {
-    ApplicationTerminal terminal(argv[1]);
+  if (argc >= 2) {
+    CHECK(argc == 2 || (argc == 3 && std::string(argv[2]) == "--new-boot"));
+    ApplicationTerminal terminal(argv[1], argc == 2 ? 0x1234567890abcdefULL : 2);
     return replay(terminal);
   }
   CHECK(argc == 1);

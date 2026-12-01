@@ -143,7 +143,8 @@ class Script:
         return reply
 
 
-def replay_row(executable, row, golden, model, vendor, transcript, *, clock_start_ms=0, reply_delay_ms=10):
+def replay_row(executable, row, golden, model, vendor, transcript, *, clock_start_ms=0, reply_delay_ms=10,
+               operator_command=None):
     write = row["function"] == "FC06"
     register, word = (int(row[key], 0) for key in ("register", "word"))
     frame = request(255 if vendor else 1, 6 if write else 3, register, word if write else 1)
@@ -163,11 +164,13 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
         key = command.split()[2]
         old_address = request(1, 3, 0x0200, 1)
         address = word if key == "address" else 1
-        baud = 9600 if key == "baud" else 115200
+        baud = int(command.split()[3]) if key == "baud" else 115200
         expected_tx.insert(0, (115200, old_address))
         expected_tx.append((baud, request(address, 3, register, 1)))
         if vendor:
             command = command.replace("config set", "broadcast set")
+    if operator_command is not None:
+        command = operator_command
     for machine in (False, True):
         script = Script(executable, machine, model)
         if write:
@@ -253,6 +256,8 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
             assert data["key"] == command.split()[2] and data["register"] == register
             assert data["applicability"] in {"rs485", "switch-mode", "uart-output"}
             assert data["trusted"] is True and data["value"] == decoded[data["key"]]
+    return (script, live, terminal, (preview, refused) if write else (),
+            (verify, verification) if vendor else ())
 
 
 def passive(executable, transcript):

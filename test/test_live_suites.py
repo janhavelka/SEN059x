@@ -1,0 +1,153 @@
+import contextlib
+import io
+import json
+from pathlib import Path
+import sys
+from types import SimpleNamespace
+import unittest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples/python"))
+import sen059x_console as console
+import sen059x_live as live
+
+
+class FixtureStream:
+    """Reply to a threshold case; an optional fault edits or delays one terminal."""
+
+    def __init__(self, fault):
+        self.fault = fault
+        self.now = 0
+        self.pending = []
+        self.commands = []
+        self.word = 100
+        self.target = dict(model="SEN0592", address=1, baud=115200, hostBaud=115200,
+                           addressPolicy="dfrobot-isolated")
+        self.endpoint = dict(address=1, baud=115200)
+
+    def read(self, timeout):
+        if self.pending:
+            return self.pending.pop(0)
+        self.now += timeout
+        return b""
+
+    def write(self, wire, timeout):
+        seq, command = wire.decode().strip().split(" ", 1)
+        req = int(seq[1:])
+        words = command.split()
+        self.commands.append(command)
+        cmd = console.canonical(words)
+        job = console.is_job(cmd, words)
+        data = dict(self.target)
+        if cmd == "session":
+            self.session = words[1]
+            data.update(firmwareRevision="test", libraryVersion="test", libraryRevision="unknown",
+                        framework="injected", frameworkVersion="1", target="desktop", board="test",
+                        dirty=False, libraryDirty=None)
+        elif cmd == "config read":
+            data.update(key="threshold", register=0x0206, raw=self.word, endpoint=self.endpoint,
+                        valid=True, trusted=True, transfers=1)
+        elif cmd == "maintenance":
+            data["granted"] = True
+        elif cmd in ("config set", "broadcast set"):
+            vendor = cmd == "broadcast set"
+            value = int(words[3])
+            data.update(key="threshold", register=0x0206, requested=value,
+                        destination=255 if vendor else 1, scope="send-only" if vendor else "addressed",
+                        oldEndpoint=self.endpoint.copy(), newEndpoint=self.endpoint.copy())
+            if not job:
+                data.update(preview=True, transfers=0)
+            else:
+                self.word = value
+                data.update(transfers=1 if vendor else 2, acknowledged=not vendor,
+                            verified=not vendor, effectUncertain=vendor, observed=None if vendor else value,
+                            writeTx="complete", cleanupCode="OK", settlementRequired=False,
+                            ackOrigin="device", endpointTrusted=True, readback=dict(code="OK", detail=0))
+        record = dict(v=1, session=self.session, boot="0123456789abcdef", req=req, cmd=cmd,
+                      op=req if job else None, data=data, phase="done", code="OK", detail=0)
+
+        def encode(record):
+            return b"SEN059X " + json.dumps(record).encode() + b"\n"
+
+        if job:
+            self.pending.append(encode(dict(record, phase="accepted", code=None, detail=None)))
+            data["disposition"] = "Ok"
+        count = self.fault(command, record)
+        self.pending.extend([encode(record)] * count)
+        return len(wire)
+
+
+class LiveSuitesTests(unittest.TestCase):
+    def exercise(self, suite, fault=lambda cmd, record: 1):
+        stream = FixtureStream(fault)
+        client = console.Console(stream, clock=lambda: stream.now)
+        args = SimpleNamespace(suite=suite, key="threshold", value="750", model="SEN0592",
+                               address=1, sensor_baud=115200, isolated=True, fixture="test", port="injected")
+        journal = []
+        report = live.run(client, args, journal.append)
+        return report, stream.commands, journal
+
+    def test_vendor_has_independent_read_and_addressed_restoration(self):
+        result, commands, rows = self.exercise("vendor")
+        self.assertEqual(result["outcome"], "passed")
+        self.assertEqual(result["lastVerified"], result["original"])
+        self.assertTrue(result["restored"])
+        self.assertEqual(commands[5:], ["config read threshold", "broadcast set threshold 750",
+                                        "maintenance on isolated", "broadcast set threshold 750 confirm",
+                                        "config read threshold", "config set threshold 100",
+                                        "maintenance on isolated", "config set threshold 100 confirm"])
+        sends = [r for r in rows if r.get("pendingChange")]
+        self.assertEqual([r["pendingChange"]["requested"] for r in sends], [750, 100])
+        self.assertEqual(sends[0]["original"]["word"], 100)
+
+    def test_invalid_original_or_wrong_preview_prevents_first_write(self):
+        for field, value, target in (("raw", 65535, "config read threshold"),
+                                     ("register", 0x0208, "config read threshold"),
+                                     ("oldEndpoint", {"address": True, "baud": 115200}, "config set threshold 750"),
+                                     ("requested", 749, "config set threshold 750")):
+            def fault(cmd, record):
+                if cmd == target:
+                    record["data"][field] = value
+                return 1
+            with self.subTest(field=field):
+                result, commands, _ = self.exercise("commission", fault)
+                self.assertEqual(result["outcome"], "stopped")
+                self.assertFalse(any(c.endswith(" confirm") for c in commands))
+
+    def test_unknown_or_contradictory_send_stops_before_restoration(self):
+        for scenario in ("silent", "ack", "duplicate-preview", "mismatched-readback"):
+            def fault(cmd, record):
+                if cmd == "broadcast set threshold 750" and scenario == "duplicate-preview":
+                    return 2
+                if cmd.endswith(" confirm") and scenario == "silent":
+                    return 0
+                if cmd.endswith(" confirm") and scenario == "ack":
+                    record["data"]["acknowledged"] = True
+                if cmd == "config read threshold" and scenario == "mismatched-readback":
+                    if record["data"]["raw"] == 750:
+                        record["data"]["raw"] = 749
+                return 1
+            with self.subTest(scenario=scenario):
+                result, commands, _ = self.exercise("vendor", fault)
+                self.assertEqual(result["outcome"], "stopped")
+                self.assertNotIn("restored", result)
+                sent = [c for c in commands if c.endswith(" confirm")]
+                self.assertEqual(len(sent), 0 if scenario == "duplicate-preview" else 1)
+                if sent:
+                    self.assertEqual(result["pendingChange"]["requested"], 750)
+                expected_last = 749 if scenario == "mismatched-readback" else 100
+                self.assertEqual(result["lastVerified"]["word"], expected_last)
+
+    def test_isolation_and_argument_validation_before_opening_port(self):
+        base = ["--port", "fixture", "--fixture", "test", "--model", "SEN0591", "--address", "1",
+                "--sensor-baud", "115200"]
+        for args in (["vendor", "angle", "1"], ["commission", "range", "1"],
+                     ["--isolated", "vendor", "threshold", "3001"],
+                     ["--isolated", "vendor", "angle", "2 confirm"]):
+            with self.subTest(args=args), self.assertRaises(SystemExit) as rejected, \
+                    contextlib.redirect_stderr(io.StringIO()):
+                live.main(base + args)
+            self.assertEqual(rejected.exception.code, 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

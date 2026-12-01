@@ -28,6 +28,32 @@ Klient se dotáže na `job status` a při známé původní generaci také na `r
 
 Pro zrušení probíhající práce z Pythonu použij `job = client.wait(client.start("read realtime"), admission=True)`. Pokud má `job.op` a stále čeká na výsledek, `client.command(f"cancel {job.op}")` vrátí potvrzení řídicího příkazu a `client.wait(job)` vrátí výsledek původní operace. [Protokol konzole](../../docs/prompts/CLI_CONTRACT.md#machine-channel-for-the-host-runner)
 
+## Offline kampaň obou konzolí
+
+Z kořene repozitáře spusť následující příkaz s Pythonem 3.9+, CMake, Ninjou a překladačem C++17.
+
+```sh
+python test/native/run_fault_campaign.py
+```
+
+Příkaz sestaví dva hostitelské programy a přehraje příkazy pro SEN0591 i SEN0592. Arduino používá stejnou aplikaci s identitou verze 3.3.12 a 3.3.11. Nativní aplikace ESP-IDF používá vlastní adaptér se simulovaným UART. Jednu část lze vybrat pomocí `--suite addressed`, `vendor`, `blocks` nebo `faults`.
+
+Výsledky jsou v `.pio/runner-host/campaign.jsonl`. Řádek `case` odkazuje na číslovaný `transcript` s příkazy, skutečným výstupem konzole a odeslanými rámci při každém kroku. Čísla kroků začínají jedničkou. Každý přepis uvádí hostitelský program, revizi zdrojů a stav pracovního stromu. Sestavení firmwaru a výsledky na fyzických senzorech se evidují zvlášť. [Profily a výsledky sestavení](../../docs/prompts/PROGRESS.md#24--three-profile-fault-campaign-baseline-phase-a)
+
+## Jedna operace na připojeném senzoru
+
+Pro autorizovanou zkoušku použij konzolový port desky, označení konkrétního senzoru, jeho aktuální adresu a rychlost. Následující příklady ukazují **tři samostatné volby**. Nahraď údaje skutečným zapojením a ulož výstup JSONL. Zápis vyžaduje jediný fyzicky izolovaný senzor a `--isolated`.
+
+```sh
+python examples/python/sen059x_live.py --port COM7 --fixture bench-1 --model SEN0592 --address 1 --sensor-baud 115200 --isolated commission threshold 750
+python examples/python/sen059x_live.py --port COM7 --fixture bench-1 --model SEN0592 --address 1 --sensor-baud 115200 --isolated vendor baud 9600
+python examples/python/sen059x_live.py --port COM7 --fixture bench-1 --model SEN0592 --address 1 --sensor-baud 115200 block 0x0100 3
+```
+
+`commission` nejprve adresně načte a zaznamená původní hodnotu. Zobrazí plán, vydá jedno potvrzení a ověří výsledek čtením stejného registru. Při změně adresy nebo rychlosti proběhne ověření na novém koncovém bodě. `vendor` vyšle jeden FC06 na adresu 255. Výsledek přenosu má neověřený účinek. Následuje samostatný adresovaný dotaz. Pokud se hodnota změnila, obě sady ji vrátí adresovaným zápisem s novým potvrzením a ověří původní hodnotu. Při nejistém výsledku se běh zastaví. Před dalším zápisem zkontroluj v záznamu `lastVerified`, `original` a `pendingChange` a zjisti aktuální stav zařízení. Uchování hodnoty po vypnutí vyžaduje samostatné pozorování.
+
+`block` čte pouze výslovně zvolený souvislý úsek. Čtení úseku se vzdáleností může spustit měření. Jeden úspěšný výsledek popisuje připojenou jednotku a vybraný rozsah registrů.
+
 ## Přímý test přes USB–RS485
 
 Pro samostatnou sondu odpoj řadič desky od sběrnice a připoj senzor k USB–RS485 adaptéru. Z kořene repozitáře použij jeho vlastní port:

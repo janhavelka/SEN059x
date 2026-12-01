@@ -17,6 +17,16 @@ jobs:
           python scripts/fetch_originals.py --verify
           python -m unittest discover -s test -v
           python examples/python/sen059x_probe.py --self-test
+      - name: Replay both console applications across three profiles
+        run: python test/native/run_fault_campaign.py --build-dir "${{ runner.temp }}/runner-host"
+      - name: Retain the runner case rows and dispatcher transcripts
+        if: always()
+        uses: actions/upload-artifact@v7.0.2
+        with:
+          name: runner-evidence
+          path: ${{ runner.temp }}/runner-host/campaign.jsonl
+          if-no-files-found: warn
+          retention-days: 7
       - name: Check version and package contents
         run: |
           python -m pip install -r requirements-ci.txt

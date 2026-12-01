@@ -309,6 +309,26 @@ class Console:
     def command(self, text):
         return self.wait(self.start(text))
 
+    def close_records(self):
+        """Check trailing serial input before relying on the last terminal record."""
+        close_at = self.clock() + min(0.05, self.timeout)
+        while self.connected:
+            # Allow a record that started during closure one request timeout to finish.
+            deadline = close_at + self.timeout if self.lines.pending_record() else close_at
+            left = deadline - self.clock()
+            if left <= 0:
+                break
+            try:
+                chunk = self.stream.read(left)
+            except OSError as exc:
+                self.disconnect(str(exc))
+                break
+            if not chunk:
+                break
+            self.receive(chunk)
+        if self.connected and self.lines.pending_record():
+            self.disconnect("incomplete trailing console record")
+
     def reconcile(self, old):
         """Passively look up a previous unknown request. Return its matching terminal or None."""
         command = old["command"]
@@ -444,23 +464,9 @@ def run(stream, args, replay=False):
         req = client.command(command)
         if replay:
             stream.drain(client)
-    if not replay and client.connected:
-        # Allow a record that started during closure one request timeout to finish.
-        close_at = client.clock() + min(0.05, client.timeout)
-        while client.connected:
-            deadline = close_at + client.timeout if client.lines.pending_record() else close_at
-            left = deadline - client.clock()
-            if left <= 0:
-                break
-            try:
-                chunk = stream.read(left)
-            except OSError as exc:
-                client.disconnect(str(exc))
-                break
-            if not chunk:
-                break
-            client.receive(chunk)
-    if client.connected and client.lines.pending_record():
+    if not replay:
+        client.close_records()
+    elif client.connected and client.lines.pending_record():
         client.disconnect("incomplete trailing console record")
     rows = [req.summary() for req in client.requests.values()]
     if replay and all(row["outcome"] == "success" for row in rows) and stream.file.read(1):

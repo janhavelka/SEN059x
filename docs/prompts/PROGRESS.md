@@ -2483,3 +2483,40 @@ From the repository root, `python -B C:/esp/build/sen059x-loop/24a-133703/check.
 For fresh Arduino links, copy `20A-d-094555/build.py` to a new campaign output directory and run `python -X utf8 -B <directory>/build.py primary` and `peer` with `UV_OFFLINE=1` and `UV_LINK_MODE=copy`. It selects each lane's isolated Core, package and build directories and captures the resolver list. For IDF, run `C:/esp/idf.cmd 5.5.5 --no-ccache -C examples/espidf_basic -B C:/esp/build/sen059x-loop/24-idf -D IDF_TARGET=esp32s3 -D SDKCONFIG=C:/esp/build/sen059x-loop/24-idf/sdkconfig build`. Record each final ELF, hash, identity and commit. Run the new offline command, `python -m unittest discover -s test -v` and the promptset checker. Final software acceptance requires the wrapper receipt, fresh independent review and CI on the integrated SHA. [Build lanes](VERIFICATION.md)
 
 **Physical fixtures.** SEN0591 and SEN0592 each lack an identified, authorized fixture for this campaign. Both board executions and live results are unobserved. Keep per-SKU block response/coherence, DE timing and echo, baud-change acknowledgement, mode effects, restoration and persistence open. A separately selected single-device commissioning run must read and retain the original value and endpoint, preview, confirm once, verify by addressed read, restore and verify the original. Record any unresolved endpoint before further writes. [Bench commissioning](29-bench-commissioning.md)
+
+### 24 — Runner fault campaign implementation, phase b
+
+The wrapper verified clean `main` and `origin/main` at `e2093ae204fafcc1e42132eda737345175a49156`. Its delta from phase a was confined to this ledger. From the repository root, `python test/native/run_fault_campaign.py` builds the two host executables and writes the three-profile report. CI now runs that command and archives the evidence. The following results were measured locally on the phase-b working tree. [Campaign](../../test/native/run_fault_campaign.py) · [Operator commands](../../examples/python/README.md)
+
+| SKU | Profile | Addressed, aliases and passive | Vendor, verification and refusals | Blocks | Faults |
+| --- | --- | ---: | ---: | ---: | ---: |
+| SEN0591 | Arduino primary | 78 | 177 | 27 | 9 |
+| SEN0591 | Arduino FieldCore-compatible | 78 | 177 | 27 | 9 |
+| SEN0591 | Native IDF application | 78 | 177 | 27 | 9 |
+| SEN0592 | Arduino primary | 78 | 181 | 27 | 9 |
+| SEN0592 | Arduino FieldCore-compatible | 78 | 181 | 27 | 9 |
+| SEN0592 | Native IDF application | 78 | 181 | 27 | 9 |
+
+All **1,758 case rows** passed. They reference **543** recorded machine transcripts. Both Arduino identities exercise the same application with a recording port. The IDF monitor drives the production IDF adapter with simulated UART hooks. Each transcript records the actual backend, source revision and dirty flag. The report retains per-step wire bytes/baud, machine output and explicit session-fault inputs. The paired human/machine oracle checks the 20 addressed operations and isolated confirmations against independent register words. Each profile exercised both policies, addresses 248–254, all eight rates, each SKU's setting bounds, all 18 legal raw spans, zero-TX rejections and a finite watch. [Operation cases](../../test/native/campaign_operations.py)
+
+| Fault through the application | Observed outcome for each SKU and profile |
+| --- | --- |
+| Accepted threshold write before its first TX | At 108,393 µs, `TIMEOUT/0`, zero transfers, and the original 100 mm observation and trust survived. |
+| Expired FC03 verification after the FC06 ACK | One FC06 for 750 mm, one FC03, `TIMEOUT/0`, no replay. The 100 mm observation kept its timestamp and became unconfirmed. |
+| Lost ACK, mismatched readback, cancellation during drain | Lost ACK produced one FC06 and historical trust. A valid 700 mm readback produced `CONFIG_MISMATCH/+700` and a trusted observation of 700. Cancellation produced `ABORTED/Cancelled` after one FC06 with DE high through cancellation and low after confirmed drain. |
+| Backpressure and port rejection | On release of console credit, the client received one correlated admission and successful terminal. A rejected local baud change preserved `IO/-311`, transmitted zero frames, and a subsequent read succeeded at 115200. |
+| Delayed terminal and reboot after a write | A foreign verified terminal left the interrupted confirmation unknown at the client deadline. A changed boot invalidated the pending write and passive query, including when a matching old terminal arrived afterward. The client sent one confirmation and completed a passive query after a fresh attachment. |
+
+For the deadline, lost-ACK, mismatch, cancellation and backpressure cases the last-good 751 mm sample retained its generation and observation time. After settlement where required, a distinct read returned 752 mm. The live tool separately selects addressed commissioning, vendor send-only or raw diagnostics. It journals the original word, preview and single confirmation, verifies the addressed result, then restores and verifies the original setting after a change. Uncertainty stops the sequence with the last verified state and pending plan. Injecting the desktop dispatcher at the serial boundary exercised 32 change/restoration cases and two block cases across both models. [Fault inputs](../../test/native/campaign_faults.py) · [Live entry point](../../examples/python/sen059x_live.py)
+
+**Firmware evidence.** Three fresh ESP32-S3 console links passed on the working tree over `e2093ae`. Both Arduino ELFs contain `e2093ae`, `dirty`, their specified framework version and the ESP32-S3-DevKitC-1-N8 identity. The IDF project description identifies `e2093ae-dirty`, ESP32-S3 and SDK v5.5.5. Paths below are relative to `C:/esp/build/sen059x-loop/24b-135122/`.
+
+| ELF | Resolver | SHA-256 |
+| --- | --- | --- |
+| `primary/build/sen059x-cli-esp32s3/firmware.elf` | Core 6.2.0, official 8.0.0, Arduino 3.3.12 | `81b30c6e30f02a98a812265d5b9f7828e41990e5d0635108aa721dbb5a07a727` |
+| `peer/build/sen059x-cli-fieldcore-esp32s3/firmware.elf` | Core 6.1.19, pioarduino 55.03.311, Arduino 3.3.11 | `328147b50e3c0c2db6f0c337864a658ec699786b35f44371c8cedb48abea5b49` |
+| `idf/sen059x_console.elf` | Native ESP-IDF v5.5.5 | `2f392e0befa06bd4c86039106d826d85d0834e7000e7a0b438fe1d9fa4964ee6` |
+
+**Review and verification.** Two fresh independent reviewers checked the integrated files in parallel. The requirements, scope and tests reviewer found that the displayed 109 ms budget rounds up. The correction tests the exact microsecond deadline and, for the two in-flight timeout cases, the preceding microsecond. The correctness, edge cases and simplicity reviewer disabled reboot invalidation and reproduced a false pass. The corrected test requires both outstanding requests to carry the disconnect error and injects a genuine matching old terminal after reset. Both reviewers rechecked their findings. The lead reproduced rejection of the ignored reboot, a wrong expected word and premature FC03 with unchanged aggregate traffic on all three profiles, then reran each restored case.
+
+With `$d='C:/esp/build/sen059x-loop/24b-135122'`, rerun `python -B test/native/run_fault_campaign.py --build-dir "$d/host" --output "$d/campaign.jsonl"`, `python -B "$d/controls.py"` and `C:/pio/penv/Scripts/python.exe -B "$d/verify-images.py"`. The campaign and Python discovery logs are `campaign.log` and `python.log`. Discovery passed 68/68 tests, including all four live-suite regression tests. The promptset, probe self-test and C++ formatting checks passed. The wrapper owns the native receipt on the submitted files. Phase c will review the integrated commit and its CI receipt. Board execution, live commissioning and raw block observations remain open separately for SEN0591 and SEN0592.
