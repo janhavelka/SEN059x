@@ -41,7 +41,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 27 | `verified-package` | Complete |
 | 27A | `package-audit` | Complete |
 | 28 | `bench-measurements` | Blocked |
-| 29 | `bench-commissioning` | Planned |
+| 29 | `bench-commissioning` | In progress |
 | 30 | `bench-shared-bus` | Planned |
 | 30A | `bench-audit` | Planned |
 | 31 | `operator-docs` | Planned |
@@ -3030,3 +3030,30 @@ The dispatch and fixture records still identify no marked unit with a known endp
 The wrapper published the phase-c ledger on synchronized `main` at `0175a5731842b9c595d8583271490216af14f554`. Acceptance receipt `20261201-225053-acceptance-52148` passed whitespace, Release Ninja configure/build and all 35 native tests. All 11 CI jobs passed on the same revision. The probe self-test, published-frame comparison across four manuals and smoke replay passed. Two fresh reviewers checked the source limits, uncertain conditions, runner coverage and fixture records. The lead verified the 751 mm manufacturer example, the 10 simulated ms in the SEN0592 replay, and the 12 reads plus the configuration block in each of the six host SKU/profile combinations. No review finding required a source change. [CI run 46753373090](https://github.com/janhavelka/SEN059x/actions/runs/46753373090)
 
 Raw replies, measured near/far error and uncertainty, no-return and subzero observations, range setting and wire timing distributions await a physical run for each SKU. Prompt 29 can enter planning using its independent runner prerequisites. [Sequence](SEQUENCE.json)
+
+### 29 — Isolated commissioning baseline, phase a
+
+The wrapper published `commit_20261201-225051.json` as `1fff07db868bb41b22e648eb291ba890155f0725`. Clean `main` and `origin/main` agreed. Its sole diff recorded stage 28 as Blocked in this ledger. Stage 29 entered planning on its own two prerequisites. Both are ancestors of the baseline. The retained `campaign.jsonl` files under `C:/esp/build/sen059x-loop/24d-143510` (runner-evidence, `a43fd71`) and `24Ad-155122` (runner-audit, `669d92a`) each contain 1,758 passing cases across six SKU/profile pairs and 543 clean host transcripts with board execution false. Each has 468 addressed, 1,074 vendor, 162 block and 54 fault cases. The audit corrected both Python clients and their tests. Those files and the campaign scripts still match the audit revision. Later changes moved the typed write builders and updated console build identity. [Stage 24A acceptance](#24a--runner-audit-acceptance) · [Baseline CI](https://github.com/janhavelka/SEN059x/actions/runs/46755163997)
+
+**Fixture and permissions.** Stage 28 obtained zero physical configuration reads on either SKU. The owner-choice examples, console quick start, dispatch and handoff identify no marked isolated unit, actual supply, port, known address/baud, or permission to read, change and restore a particular setting on one. No fixture grant covers a vendor send or power cycle. No port was opened. For each cell below, addressed change, vendor send, readback and restoration are **untested** for that key. Original and current words, ACK origin, physical effects and persistence are unknown. The entries are manufacturer limits for choosing a case. [Owner choices](../open-questions.md) · [Table 2 register map](../reference/protocol/registers.csv) · [Operation cases](OPERATIONS.csv)
+
+| Key and register | SEN0591 (3 m) | SEN0592 (5 m) |
+| --- | --- | --- |
+| address `0x0200` | 1–247 standard, 248–254 isolated manufacturer profile only | Same |
+| baud `0x0201` | Codes 2–9, all eight rates untested | Codes 2–9, all eight rates untested |
+| polarity `0x0205` | 0 low / 1 high below threshold | Same |
+| threshold `0x0206` | 30–3000 mm | 30–5000 mm |
+| angle `0x0208` | Levels 1–4, single angle | Levels 1–4, single and dual angle descriptions |
+| uart-unit `0x0209` | 0 mm / 1 µs in automatic or controlled UART mode | Same |
+| noise `0x021A` | Levels 1–5 | Levels 1–5 |
+| range `0x021F` | Levels 1–4 | Levels 1–5 |
+
+For **each SKU**, 4800, 9600, 14400, 19200, 38400, 57600, 76800 and 115200 baud (raw codes 2 through 9 in order) each lack an authorized endpoint and an addressed readback. The Chinese table 2 supplies the full mapping. Both English tables truncate it at the erroneous code-5 entry. Example 4 shows an address ACK at the old address. Example 6 leaves the baud of the ACK unknown. [Configuration reference](../reference/measurement-and-configuration.md#configuration-on-the-rs485-models) · [Manufacturer frames](../reference/protocol/modbus_vectors.csv)
+
+**Phase-b evidence plan.** For one available fixture, record unit marking, isolation, measured supply (SEN0591 3.3–12 V or SEN0592 3.3–24 V), wiring, adapter/echo, board console port, known sensor address/baud, build/session and permissions by key. Establish a recovery path and retain the original same-register FC03 before any change. Keep pass/fail/untested rows per SKU, key and addressed/vendor path, and per baud rate. Link the console journal and timestamped raw wire capture outside the published package. [Live runner](../../examples/python/sen059x_live.py) · [CLI contract](CLI_CONTRACT.md#configuration-commands-for-both-example-applications)
+
+- For an authorized addressed change, preview with zero TX, confirm once, record the requested word, actual FC06 and device ACK or exception, then the separate same-register FC03 and observed word. Record both endpoints and the observed ACK baud if measurable. Verify address and baud at the intended endpoint. Preview and confirm restoration once and verify the original word at the restored endpoint. If a reply is lost, TX is partial, or restoration is unresolved, record the last verified word/endpoint, keep current state unknown and stop writes pending recovery.
+- For each separately permitted vendor key, retain the single destination-`0xFF` transmission, drain, echo and any raw RX. Leave its effect uncertain until a separate addressed read at the intended endpoint. Apply the same addressed restoration checks. An adapter echo alone establishes neither device acknowledgement nor a changed setting.
+- The live runner restores a changed word immediately. Where the observation must occur **before restoration**, use the board console to inspect the verified setting. For a changed SEN0591 range level, capture both `read realtime` and `read processed` timing at that level, then restore it. Check RS485 distance in mm across UART-unit changes. Attribute any observed switch or UART output to the exact mode-capable part and fixture. Record persistence separately through a permitted power cycle and addressed readback.
+
+**Independent review and checks.** Two fresh parallel reviews covered (1) requirements, scope and SKU setting bounds against the manufacturer tables and dispatcher, and (2) implementation correctness, edge cases, tests and simplicity through the clients and campaign. The lead confirmed the original-word guard, single confirmation and addressed verification paths. When the requested word equals the original, the runner skips the restoration write and sets `restored=True`. Record an unchanged verified value in that case. Evidence of a change and restoration requires two distinct words and a final addressed FC03 at the restored endpoint. At the planning SHA, `python -B -m unittest discover -s test -p <file>` passed for `test_live_suites.py` (5), `test_console_client.py` (26) and `test_frame_sources.py` (1, six exchanges across four manuals). These checks used offline fixtures. The handoff records the wrapper's Release Ninja commands. Physical acceptance remains open for both SKUs.
