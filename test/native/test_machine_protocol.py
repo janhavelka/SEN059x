@@ -226,7 +226,7 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
             continue
         result = script.answer(live, terminal)
         data = result["data"]
-        assert data["transfers"] == count and data["attempts"] >= count and data["elapsedMs"] >= 0
+        assert data["transfers"] == data["attempts"] == count and data["elapsedMs"] >= 0
         if write:
             assert script.answer(preview)["data"]["requested"] == word
             denial, = records(script.output[refused])
@@ -236,8 +236,10 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
             assert data["scope"] == ("send-only" if vendor else "addressed")
             assert data["destination"] == (255 if vendor else 1)
             assert data["acknowledged"] is (not vendor) and data["verified"] is (not vendor)
+            assert data["ackOrigin"] == ("unknown" if vendor else "device")
             assert data["observed"] == (None if vendor else word)
             if vendor:
+                assert all(data.get(key) is None for key in ("ackCode", "ackDetail", "readback"))
                 assert data["effectUncertain"] is True
                 assert script.answer(verify, verification)["data"]["raw"] == word
                 assert script.answer(lookup)["data"]["result"] == result

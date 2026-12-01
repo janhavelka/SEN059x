@@ -114,7 +114,7 @@ class Evidence:
             if "outcome" in expected:
                 actual["outcome"] = summary["outcome"]
                 actual["error"] = summary.get("error")
-            outcome = expected.get("outcome", "success" if summary.get("code") == "OK" else "failed")
+            outcome = expected.get("outcome", "success" if expected.get("code", "OK") == "OK" else "failed")
             correct = actual == expected and summary["outcome"] == outcome
             if case in ("stale-terminal", "reboot-after-write"):
                 correct &= self.answers[end]["outcome"] == "success"
@@ -126,7 +126,7 @@ class Evidence:
                        transcript=self.sequence, steps=[start, end], command=summary["command"],
                        register=register, policy=self.policies[start], wireCount=len(traffic),
                        wire=traffic, code=summary.get("code"), detail=summary.get("detail"),
-                       disposition=summary.get("disposition"), clientOutcome=summary["outcome"],
+                       disposition=summary.get("disposition"), expectedOutcome=outcome, clientOutcome=summary["outcome"],
                        expected=expected, actual=actual, passed=bool(correct))
             if not correct:
                 raise AssertionError((key, expected, actual, summary))
@@ -180,6 +180,9 @@ def main():
                            hostBinarySHA256=hashlib.sha256(exe.read_bytes()).hexdigest(),
                            boardExecution=False, **source)
             for sku in ("SEN0591", "SEN0592"):
+                # Independently enumerated case totals per SKU/profile. The extra range
+                # level on SEN0592 contributes preview, refusal, send and separate read.
+                required = dict(addressed=78, vendor=177 if sku == "SEN0591" else 181, blocks=27, faults=9)
                 for suite in suites if args.suite == "all" else (args.suite,):
                     emit = evidence.cases(profile, sku, suite)
                     try:
@@ -189,7 +192,7 @@ def main():
                             from campaign_operations import run_cases
                             run_cases(profile, sku, suite, emit)
                         count = evidence.counts[profile.name, sku, suite]
-                        assert count > 0
+                        assert count == required[suite], (profile.name, sku, suite, count, required[suite])
                     except Exception as exc:
                         evidence.write("failure", profile=profile.name, sku=sku, suite=suite,
                                        error=repr(exc))

@@ -45,7 +45,7 @@ class FixtureStream:
                         dirty=False, libraryDirty=None)
         elif cmd == "config read":
             data.update(key="threshold", register=0x0206, raw=self.word, endpoint=self.endpoint,
-                        valid=True, trusted=True, transfers=1)
+                        valid=True, trusted=True, transfers=1, attempts=1)
         elif cmd == "maintenance":
             data["granted"] = True
         elif cmd in ("config set", "broadcast set"):
@@ -58,10 +58,12 @@ class FixtureStream:
                 data.update(preview=True, transfers=0)
             else:
                 self.word = value
-                data.update(transfers=1 if vendor else 2, acknowledged=not vendor,
+                data.update(transfers=1 if vendor else 2, attempts=1 if vendor else 2, acknowledged=not vendor,
                             verified=not vendor, effectUncertain=vendor, observed=None if vendor else value,
-                            writeTx="complete", cleanupCode="OK", settlementRequired=False,
-                            ackOrigin="device", endpointTrusted=True, readback=dict(code="OK", detail=0))
+                            writeTx="complete", txCode="OK", txDetail=0, cleanupCode="OK", settlementRequired=False,
+                            ackOrigin="unknown" if vendor else "device", endpointTrusted=True)
+                if not vendor:
+                    data.update(ackCode="OK", ackDetail=0, readback=dict(code="OK", detail=0))
         record = dict(v=1, session=self.session, boot="0123456789abcdef", req=req, cmd=cmd,
                       op=req if job else None, data=data, phase="done", code="OK", detail=0)
 
@@ -69,7 +71,13 @@ class FixtureStream:
             return b"SEN059X " + json.dumps(record).encode() + b"\n"
 
         if job:
-            self.pending.append(encode(dict(record, phase="accepted", code=None, detail=None)))
+            data["bindingGeneration"] = 1
+            admission = {key: data[key] for key in ("model", "address", "baud", "bindingGeneration",
+                         "register", "key", "scope", "requested", "destination", "oldEndpoint",
+                         "newEndpoint") if key in data}
+            accepted = dict(record, phase="accepted", code=None, detail=None, data=admission)
+            count = self.fault(command, accepted)
+            self.pending.extend([encode(accepted)] * count)
             data["disposition"] = "Ok"
         count = self.fault(command, record)
         self.pending.extend([encode(record)] * count)
@@ -116,6 +124,8 @@ class LiveSuitesTests(unittest.TestCase):
     def test_unknown_or_contradictory_send_stops_before_restoration(self):
         for scenario in ("silent", "ack", "duplicate-preview", "mismatched-readback"):
             def fault(cmd, record):
+                if record["phase"] != "done":
+                    return 1
                 if cmd == "broadcast set threshold 750" and scenario == "duplicate-preview":
                     return 2
                 if cmd.endswith(" confirm") and scenario == "silent":
@@ -136,6 +146,21 @@ class LiveSuitesTests(unittest.TestCase):
                     self.assertEqual(result["pendingChange"]["requested"], 750)
                 expected_last = 749 if scenario == "mismatched-readback" else 100
                 self.assertEqual(result["lastVerified"]["word"], expected_last)
+
+    def test_conflicting_vendor_job_evidence_stops_after_one_confirmation(self):
+        for phase, field, value in (("accepted", "register", 0x0205), ("done", "address", 17),
+                                    ("done", "bindingGeneration", 2), ("done", "attempts", 3),
+                                    ("done", "ackOrigin", "device"), ("done", "ackCode", "OK"),
+                                    ("done", "readback", {"code": "OK", "detail": 0})):
+            def fault(cmd, record):
+                if cmd == "broadcast set threshold 750 confirm" and record["phase"] == phase:
+                    record["data"][field] = value
+                return 1
+            with self.subTest(phase=phase, field=field):
+                result, commands, _ = self.exercise("vendor", fault)
+                self.assertEqual(result["outcome"], "stopped")
+                self.assertEqual(result["pendingChange"]["requested"], 750)
+                self.assertEqual(commands[-1], "broadcast set threshold 750 confirm")
 
     def test_isolation_and_argument_validation_before_opening_port(self):
         base = ["--port", "fixture", "--fixture", "test", "--model", "SEN0591", "--address", "1",

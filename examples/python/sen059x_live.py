@@ -68,13 +68,21 @@ def run(client, args, journal):
             raise ValueError(f'{request.command}: {row["outcome"]} ({row.get("code")})')
         return row["data"]
 
-    def command(text):
-        return checked(client.command(text))
+    def command(text, *, job=None):
+        request = client.command(text)
+        data = checked(request)
+        if job is not None:
+            require(request.admission, **job)
+            generation = request.admission.get("bindingGeneration")
+            if type(generation) is not int or generation < 1:
+                raise ValueError("invalid admitted binding generation")
+            require(data, bindingGeneration=generation, **job)
+        return data
 
     def observe(at):
-        data = command("config read " + args.key)
-        require(data, key=args.key, register=REGISTERS[args.key], model=args.model, **at,
-                valid=True, trusted=True, endpoint=at, transfers=1)
+        job = dict(key=args.key, register=REGISTERS[args.key], model=args.model, **at)
+        data = command("config read " + args.key, job=job)
+        require(data, valid=True, trusted=True, endpoint=at, transfers=1, attempts=1)
         raw = data.get("raw")
         if type(raw) is not int or not 0 <= raw <= 65535:
             raise ValueError("invalid addressed observation")
@@ -96,11 +104,15 @@ def run(client, args, journal):
         require(command("maintenance on isolated"), granted=True, model=args.model, **at)
         report["pendingChange"] = plan
         journal(dict(pendingChange=plan, original=report["original"]))
-        result = command(preview + " confirm")
-        require(result, **plan, transfers=1 if vendor else 2, acknowledged=not vendor,
+        result = command(preview + " confirm", job=dict(**plan, **at))
+        transfers = 1 if vendor else 2
+        require(result, transfers=transfers, attempts=transfers, acknowledged=not vendor,
                 verified=not vendor, effectUncertain=vendor, observed=None if vendor else word,
-                writeTx="complete", cleanupCode="OK", settlementRequired=False)
+                writeTx="complete", txCode="OK", txDetail=0, cleanupCode="OK", settlementRequired=False,
+                ackOrigin="unknown" if vendor else "device")
         if vendor:
+            if any(result.get(key) is not None for key in ("ackCode", "ackDetail", "readback")):
+                raise ValueError("send-only result reports an acknowledgement or readback")
             if intended["address"] != at["address"]:
                 require(command(f'useaddr {intended["address"]}'), **intended)
             if intended["baud"] != at["baud"]:
@@ -109,7 +121,7 @@ def run(client, args, journal):
             if observed != word:
                 raise ValueError(f"separate addressed verification returned {observed}, expected {word}")
         else:
-            require(result, ackOrigin="device", readback={"code": "OK", "detail": 0},
+            require(result, ackCode="OK", ackDetail=0, readback={"code": "OK", "detail": 0},
                     endpointTrusted=True)
             report["lastVerified"] = dict(endpoint=intended, key=args.key, word=word)
         report["pendingChange"] = None
@@ -127,9 +139,9 @@ def run(client, args, journal):
         require(command(f"host baud {args.sensor_baud}"), model=args.model, addressPolicy=policy,
                 **endpoint, hostBaud=args.sensor_baud)
         if args.suite == "block":
-            result = command(f"readregs 0x{args.start:04X} {args.count}")
-            require(result, model=args.model, **endpoint, startRegister=args.start,
-                    count=args.count, transfers=1)
+            job = dict(model=args.model, **endpoint, startRegister=args.start, count=args.count)
+            result = command(f"readregs 0x{args.start:04X} {args.count}", job=job)
+            require(result, transfers=1, attempts=1)
             words = result.get("words")
             if (not isinstance(words, list) or len(words) != args.count
                     or not all(type(w) is int and 0 <= w <= 65535 for w in words)):
