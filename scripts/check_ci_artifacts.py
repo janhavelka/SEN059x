@@ -6,6 +6,7 @@ import json
 from pathlib import Path, PurePosixPath
 import re
 import struct
+import subprocess
 import sys
 
 from elftools.elf.elffile import ELFFile
@@ -86,11 +87,35 @@ def check_install(artifacts, name):
             compiled.append(source.relative_to(build.parent / "components/sen059x"))
     if not sources or sorted(compiled) != sorted(sources):
         raise ValueError(f"{name}: installed compiler inputs differ from the archive inventory")
-    link_map = (installed / "sen059x_package_consumer.map").read_text(encoding="utf-8")
-    for symbol in ("buildReadRegisters", "validateReadResponseExpected", "DeviceHealth::isOnline"):
-        if not re.search(r"^\s*0x[0-9a-f]+\s+SEN059x::" + re.escape(symbol) + r"\(", link_map, re.M):
-            raise ValueError(f"{name}: missing linked definition for {symbol}")
+    check_linked_api(installed)
     print(f"{name}: {digest}, {len(compiled)} installed sources, linked request, reply and health")
+
+
+def check_linked_api(installed):
+    with (installed / "sen059x_package_consumer.elf").open("rb") as stream:
+        symbols = ELFFile(stream).get_section_by_name(".symtab")
+        if symbols is None:
+            raise ValueError(f"{installed.name}: consumer ELF has no symbol table")
+        functions = {s.name: s["st_value"] for s in symbols.iter_symbols()
+                     if s["st_info"]["type"] == "STT_FUNC" and s["st_info"]["bind"] == "STB_GLOBAL"
+                     and isinstance(s["st_shndx"], int)}
+    decoded = subprocess.run(["c++filt"], input="\n".join(functions) + "\n",
+                             capture_output=True, text=True, check=True).stdout.splitlines()
+    addresses = {signature.partition("(")[0]: address
+                 for signature, address in zip(decoded, functions.values(), strict=True)}
+    link_map = (installed / "sen059x_package_consumer.map").read_text(encoding="utf-8")
+    for symbol, source in (("SEN059x::buildReadRegisters", "ReadCodec"),
+                           ("SEN059x::validateReadResponseExpected", "ReadCodec"),
+                           ("SEN059x::DeviceHealth::isOnline", "DeviceHealth")):
+        if symbol not in addresses:
+            raise ValueError(f"{installed.name}: missing ELF definition for {symbol}")
+        address = addresses[symbol]
+        # Match the input section's address and archive member. The linker's
+        # separate symbol-name row may be mangled or demangled on different hosts.
+        member = re.escape(f"esp-idf/sen059x/libsen059x.a({source}.cpp.obj)")
+        if not re.search(rf"^[ \t]*0x0*{address:x}[ \t]+0x[0-9a-f]+[ \t]+{member}[ \t]*$", link_map, re.M):
+            raise ValueError(f"{installed.name}: {symbol} at {address:#x} is missing from {source} in the map")
+        print(f"{installed.name}: {symbol} at {address:#x} from {source}.cpp.obj")
 
 
 def main(artifacts, revision):
