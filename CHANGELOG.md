@@ -41,6 +41,8 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- The live commissioning runner reports `restored=false` when the requested word already matched the original and addressed readback verified it. It reports `restored=true` after a changed word has been written back and verified.
+
 - The example consoles report library and firmware Git identities independently, including when a Git hook starts the build. An installed archive without Git metadata reports an unknown library revision and state.
 
 - A machine cancel reply now reports pending wire settlement only for the targeted operation, including a watch between reads on a shared bus.

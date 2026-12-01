@@ -155,7 +155,7 @@ def run(client, args, journal):
             current = change(endpoint, target, args.suite == "vendor")
             if target != original:
                 change(current, original, False)
-            report["restored"] = True
+            report["restored"] = target != original
         report["outcome"] = "passed"
     except (ValueError, OSError, KeyboardInterrupt) as exc:
         report.update(outcome="stopped", error=str(exc) or "interrupted")

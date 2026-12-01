@@ -86,14 +86,28 @@ class FixtureStream:
 
 
 class LiveSuitesTests(unittest.TestCase):
-    def exercise(self, suite, fault=lambda cmd, record: 1):
+    def exercise(self, suite, fault=lambda cmd, record: 1, *, value="750", model="SEN0592"):
         stream = FixtureStream(fault)
+        stream.target["model"] = model
         client = console.Console(stream, clock=lambda: stream.now)
-        args = SimpleNamespace(suite=suite, key="threshold", value="750", model="SEN0592",
+        args = SimpleNamespace(suite=suite, key="threshold", value=value, model=model,
                                address=1, sensor_baud=115200, isolated=True, fixture="test", port="injected")
         journal = []
         report = live.run(client, args, journal.append)
         return report, stream.commands, journal
+
+    def test_unchanged_word_needs_no_restoration(self):
+        for model in ("SEN0591", "SEN0592"):
+            for suite in ("commission", "vendor"):
+                with self.subTest(model=model, suite=suite):
+                    result, commands, _ = self.exercise(suite, value="100", model=model)
+                    self.assertEqual(result["outcome"], "passed")
+                    self.assertEqual(result["lastVerified"], result["original"])
+                    self.assertEqual(result["lastVerified"]["word"], 100)
+                    self.assertIs(result["restored"], False)
+                    verb = "config" if suite == "commission" else "broadcast"
+                    self.assertEqual([cmd for cmd in commands if cmd.endswith(" confirm")],
+                                     [f"{verb} set threshold 100 confirm"])
 
     def test_vendor_has_independent_read_and_addressed_restoration(self):
         result, commands, rows = self.exercise("vendor")
