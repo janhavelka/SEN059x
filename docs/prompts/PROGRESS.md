@@ -33,7 +33,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 21 | `idf-port` | Complete |
 | 22 | `idf-example` | Complete |
 | 22A | `idf-audit` | Complete |
-| 23 | `runner-client` | In progress |
+| 23 | `runner-client` | Complete |
 | 24 | `runner-evidence` | Planned |
 | 24A | `runner-audit` | Planned |
 | 25 | `package-exports` | Planned |
@@ -2441,3 +2441,11 @@ The lead also reproduced a null-session reply from a rebooted dispatcher. Previo
 On the corrected working tree based on `8dda013`, Python 3.12.10 passed **24/24** client tests and **64/64** discoverable tests. Both `python -IS examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt` summary formats returned 751 mm in 10 simulated ms. The direct probe self-test and promptset check passed. The phase-b splice check again matched all 4,529 capture bytes. The standalone producer transcript matched 40 addressed and 16 isolated human/machine pairs. From the repository root, `python -B C:/esp/build/sen059x-loop/23c-130705/check.py` exercises six measurement commands per SKU, the unattached dispatcher reply and passive recovery of all eight addressed and eight send-only write plans per SKU. The fixture retains the difference between verified addressed writes and unverified send-only transmission.
 
 The wrapper's earlier native receipt `20261201-130341-native-70128` covers the phase-b working tree on `6bc0d2a` (35/35). Phase d needs a new acceptance receipt and CI for the commit containing the reviewed corrections. The live port used injected serial I/O. Physical observations remain open for SEN0591 and SEN0592.
+
+### 23 — Python console client acceptance, phase d
+
+`runner-client` passed on clean `7e32e5f7bb65df0b0db7275fb9cb93115df26d07`. The corrective commit contains the four paths requested after phase c. Wrapper receipt `local-checks/20261201-132724-acceptance-74228/receipt.json` passed whitespace, Release configure/build and **35/35 native tests**. Both CI jobs, `verify` and `idf-consumer`, succeeded on that SHA. [CI run 46646298075](https://github.com/janhavelka/SEN059x/actions/runs/46646298075)
+
+From the repository root, `python -IS examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt` and its `--json` form reported a fresh SEN0592 reading of **751 mm in 10 simulated ms**. Python 3.12.10 discovery passed **64/64** tests, including all **24** console client cases. The probe self-test and promptset check passed. The checked-in capture matched all 4,529 dispatcher bytes. Prompt-specific logs are under `C:/esp/build/sen059x-loop/23d-132723/`. [Client and smoke commands](../../examples/python/README.md) · [Stream tests](../../test/test_console_client.py)
+
+Two fresh parallel reviewers found no further in-scope defects. The parser reviewer covered implementation correctness, stream edge cases and test quality, including 32 seeded chunkings. The second reviewer covered requirements, scope and simplicity and spliced the prior session's verified 750 mm write into the current admission in 11-byte chunks. The write timed out as unknown after one confirmation, and passive request 6 succeeded. The lead independently repeated the splice and the dispatcher checks from phase c. Across both SKUs, 12 measurement commands, 32 passive write lookups, and all 40 addressed and 16 isolated human/machine pairs passed. The explicit port test used injected serial I/O. Physical observations remain open for SEN0591 and SEN0592. Prompt 24 can now consume the client.
