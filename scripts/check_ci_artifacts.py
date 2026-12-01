@@ -9,11 +9,35 @@ import struct
 import subprocess
 import sys
 
-from elftools.elf.elffile import ELFFile
+
+def check_transcript_model(row):
+    sku = row["sku"]
+    selected = False
+    for step in row["steps"]:
+        command = re.fullmatch(r"[>!^]@(\d+) model (\S+)", step["input"])
+        if not command:
+            continue
+        request, model = command.groups()
+        if model != sku:
+            raise ValueError(f"Transcript {row['id']} selects {model}, expected {sku}")
+        replies = [json.loads(line.removeprefix("SEN059X ")) for line in step["output"].splitlines()
+                   if line.startswith("SEN059X ")]
+        if not any(reply.get("req") == int(request) and reply.get("cmd") == "model"
+                   and reply.get("phase") == "done" and reply.get("code") == "OK"
+                   and reply.get("data", {}).get("model") == sku for reply in replies):
+            raise ValueError(f"Transcript {row['id']} has no matching model reply for {sku}")
+        selected = True
+    if not selected:
+        raise ValueError(f"Transcript {row['id']} has no model selection for {sku}")
 
 
 def check_campaign(path, revision):
+    expected_profiles = {"sen059x-cli-esp32s3", "sen059x-cli-fieldcore-esp32s3", "espidf_basic"}
+    expected_pairs = {(profile, sku) for profile in expected_profiles for sku in ("SEN0591", "SEN0592")}
     profiles = {}
+    covered_pairs = set()
+    active_profile = None
+    active_pair = None
     cases = transcripts = 0
     summary = None
     with path.open(encoding="utf-8") as stream:
@@ -26,25 +50,42 @@ def check_campaign(path, revision):
                 if row["commit"] != revision or row["boardExecution"] is not False:
                     raise ValueError(f"Unexpected campaign origin for {row['profile']}")
                 if kind == "profile":
-                    profiles[row["profile"]] = row
+                    active_profile = row["profile"]
+                    if active_profile not in expected_profiles or active_profile in profiles:
+                        raise ValueError(f"Unexpected campaign profile: {active_profile}")
+                    profiles[active_profile] = row
+                    active_pair = None
                 else:
+                    active_pair = (row["profile"], row["sku"])
+                    if (row["profile"] != active_profile or active_pair not in expected_pairs
+                            or row["backend"] != profiles[active_profile]["backend"]):
+                        raise ValueError(f"Unexpected transcript origin for {active_pair}")
                     transcripts += 1
+                    if row["id"] != transcripts:
+                        raise ValueError(f"Unexpected transcript ID: {row['id']}")
+                    check_transcript_model(row)
             elif kind == "case":
                 if row["passed"] is not True:
                     raise ValueError(f"Failed host case {row['case']}")
+                if (row["profile"], row["sku"]) != active_pair or row["transcript"] != transcripts:
+                    raise ValueError(f"Case does not match its transcript: {row['case']}")
+                covered_pairs.add(active_pair)
                 cases += 1
             elif kind == "summary":
                 summary = row["passed"], row["transcripts"]
             else:
                 raise ValueError(f"Unexpected campaign record: {kind}")
-    expected = {"sen059x-cli-esp32s3", "sen059x-cli-fieldcore-esp32s3", "espidf_basic"}
-    if not cases or not transcripts or summary != (cases, transcripts) or profiles.keys() != expected:
+    if covered_pairs != expected_pairs:
+        raise ValueError(f"Missing campaign coverage: {sorted(expected_pairs - covered_pairs)}")
+    if summary != (cases, transcripts):
         raise ValueError("Incomplete host campaign")
     print(f"Host campaign: {cases} passed cases, {transcripts} transcripts, {len(profiles)} profiles")
     return profiles
 
 
 def check_console(directory, profile):
+    from elftools.elf.elffile import ELFFile
+
     # setup() loads the constant ConsoleIdentity aggregate from flash. Read its six
     # pointers from the ELF, without depending on objdump's nearest symbol name.
     setup = (directory / "setup.txt").read_text(encoding="utf-8")
@@ -92,6 +133,8 @@ def check_install(artifacts, name):
 
 
 def check_linked_api(installed):
+    from elftools.elf.elffile import ELFFile
+
     with (installed / "sen059x_package_consumer.elf").open("rb") as stream:
         symbols = ELFFile(stream).get_section_by_name(".symtab")
         if symbols is None:
