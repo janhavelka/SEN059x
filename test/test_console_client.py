@@ -187,6 +187,29 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(json.loads(output.getvalue())["results"][-1]["outcome"], "unknown")
         self.assertEqual(port.chunks, [])
 
+    def test_partial_record_during_live_closure(self):
+        terminal = wire(MODEL, cmd="version")
+        for tail, expected_error in ((terminal, None), (b"SEN059X {", "incomplete trailing console record"),
+                                     (b"ordinary output" * 60, None)):
+            with self.subTest(tail=tail[:16]):
+                port = Port()
+                port.delay = 0.002
+                port.chunks = [RAW[0], terminal] + [tail[i:i + 2] for i in range(0, len(tail), 2)]
+                args = SimpleNamespace(timeout=0.6, command=["version"], reconcile=None, json=True)
+                client = console.Console(port, args.timeout, clock=lambda: port.now)
+                with patch.object(console, "Console", return_value=client), \
+                        patch.object(console.secrets, "token_hex", return_value="bench_A"), \
+                        contextlib.redirect_stdout(io.StringIO()) as output:
+                    code = console.run(port, args)
+                report = json.loads(output.getvalue())
+                self.assertEqual(report.get("error"), expected_error)
+                self.assertEqual(code, int(tail == terminal or expected_error is not None))
+                if tail == terminal:
+                    self.assertEqual(report["results"][-1]["outcome"], "unknown")
+                if tail.startswith(b"ordinary"):
+                    self.assertLess(port.now, 0.06)
+                self.assertLess(port.now, 0.66)
+
     def test_overflowed_json_number_cannot_enter_result(self):
         port, client = self.attached()
         port.chunks = [wire(MODEL, cmd="version", data={"n": 12345}).replace(b"12345}", b"1e500}")]
@@ -238,6 +261,22 @@ class ConsoleTests(unittest.TestCase):
                     port.chunks = [wire(ADMISSION, req=2), wire(DONE, req=2, data=data)]
                     self.assertEqual(client.command("read realtime").summary()["outcome"], "failed")
 
+    def test_measurement_requires_typed_binding_and_usable_sample(self):
+        for damaged in ({"address": True}, {"bindingGeneration": 1.0}, {"kind": "echo"}):
+            port, client = self.attached()
+            port.chunks = [wire(ADMISSION, req=2, data=dict(ADMISSION["data"], **damaged)), wire(DONE, req=2)]
+            self.assertEqual(client.command("read realtime").summary()["outcome"], "failed")
+        for field, wrong in (("unit", "degC"), ("quality", "Unobserved"), ("raw", None),
+                             ("raw", 65536), ("observationMs", None)):
+            for command in ("read realtime", "watch realtime 1 1", "readreg 0x0101"):
+                with self.subTest(command=command, field=field):
+                    port, client = self.attached()
+                    data = copy.deepcopy(DONE["data"])
+                    data["sample"][field] = wrong
+                    cmd = command.split()[0]
+                    port.chunks = [wire(ADMISSION, req=2, cmd=cmd), wire(DONE, req=2, cmd=cmd, data=data)]
+                    self.assertEqual(client.command(command).summary()["outcome"], "failed")
+
     def test_control_and_original_can_arrive_in_either_order(self):
         for reverse in (False, True):
             port, client = self.attached()
@@ -257,7 +296,8 @@ class ConsoleTests(unittest.TestCase):
         port, client = self.attached()
         accept = dict(ADMISSION, cmd="config set", req=2, op=17)
         verified = dict(accept, phase="done", code="OK", detail=0,
-                        data={"disposition": "Ok", "verified": True, "observed": 750})
+                        data={"disposition": "Ok", "verified": True, "observed": 750,
+                              "key": "threshold", "scope": "addressed", "requested": 750})
         port.chunks = [wire(accept), wire(verified, session="old")]
         old = client.command(cmd).summary()
         self.assertEqual((old["op"], old["outcome"]), (17, "unknown"))
@@ -270,12 +310,34 @@ class ConsoleTests(unittest.TestCase):
             self.assertEqual(new.reconcile(old), nested if session == "bench_A" else None)
             self.assertEqual(port.writes, [b"@1 session bench_B\n", b"@2 job status\n", b"@3 result 17\n"])
 
+        for label in ("config set threshold 900 confirm", "config set angle 750 confirm",
+                      "config set threshold 750", "setaddr 750 confirm"):
+            port, new = self.attached("bench_B")
+            port.chunks = [wire(MODEL, session="bench_B", cmd="job status"),
+                           wire(MODEL, session="bench_B", req=3, cmd="result", data={"result": verified})]
+            self.assertIsNone(new.reconcile(dict(old, command=label)))
+
+    def test_retained_write_uses_operator_units_and_aliases(self):
+        cases = (("setaddr 7 confirm", {"key": "address", "scope": "addressed", "requested": 7}),
+                 ("setbaud 9600 confirm", {"key": "baud", "scope": "addressed",
+                                           "requested": 4, "newEndpoint": {"baud": 9600}}),
+                 ("broadcast set uart-unit mm confirm", {"key": "uart-unit", "scope": "send-only", "requested": 0}),
+                 ("config set uart-unit us confirm", {"key": "uart-unit", "scope": "addressed", "requested": 1}))
+        for command, data in cases:
+            with self.subTest(command=command):
+                self.assertTrue(console.matches_saved_write(command.split(), data))
+                words = command.split()
+                words[-2] = "4"
+                self.assertFalse(console.matches_saved_write(words, data))
+
     def test_saved_read_binding_survives_reconnection(self):
         port, client = self.attached()
         port.chunks = [wire(ADMISSION, req=2)]
         old = client.command("read realtime").summary()
         self.assertEqual(old["admission"]["model"], "SEN0592")
-        for model in ("SEN0591", "SEN0592"):
+        for model, saved_address, expected in (("SEN0591", 1, "unknown"), ("SEN0592", True, "unknown"),
+                                               ("SEN0592", 1, "success")):
+            old["admission"]["address"] = saved_address
             data = copy.deepcopy(DONE["data"])
             data["model"] = data["sample"]["model"] = model
             nested = dict(DONE, req=2, data=data)
@@ -291,8 +353,10 @@ class ConsoleTests(unittest.TestCase):
                     with contextlib.redirect_stdout(io.StringIO()) as output:
                         code = console.run(port, args)
             recovered = json.loads(output.getvalue())["results"][-1]
-            self.assertEqual(code == 0, model == "SEN0592")
-            self.assertEqual(recovered["outcome"], "success" if model == "SEN0592" else "unknown")
+            self.assertEqual(code == 0, expected == "success")
+            self.assertEqual(recovered["outcome"], expected)
+            if expected == "success":
+                self.assertEqual(recovered["command"], "read")
             self.assertEqual(port.writes, [b"@1 session bench_B\n", b"@2 job status\n", b"@3 result 1\n"])
 
     def test_reboot_requires_fresh_attachment(self):
@@ -301,6 +365,34 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(client.command("read realtime").summary()["outcome"], "unknown")
         with self.assertRaises(ValueError):
             client.command("read realtime")
+
+    def test_unattached_reboot_reply_invalidates_pending_job(self):
+        port, client = self.attached()
+        port.chunks = [wire(ADMISSION, req=2)]
+        job = client.wait(client.start("read realtime"), admission=True)
+        # A rebooted dispatcher rejects the passive query with a null session.
+        port.chunks = [wire(MODEL, cmd="job status", req=3, session=None, boot="fedcba0987654321",
+                            code="DISALLOWED") + wire(DONE, req=2)]
+        self.assertEqual(client.command("job status").summary()["outcome"], "unknown")
+        self.assertEqual(client.wait(job).summary()["outcome"], "unknown")
+        self.assertFalse(client.connected)
+
+    def test_reconcile_cli_rejects_mislabeled_saved_write(self):
+        old = dict(command="broadcast set address 7 confirm", cmd="config set", session="other",
+                   boot=ATTACH["boot"], req=5, op=2, outcome="unknown")
+        port = Port()
+        port.chunks = [RAW[0]]
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "old.json"
+            path.write_text(json.dumps({"results": [old]}), encoding="utf-8")
+            with patch.dict(sys.modules, serial=SimpleNamespace(Serial=lambda *a, **kw: contextlib.nullcontext(port))), \
+                    patch.object(console, "SerialStream", return_value=port), \
+                    patch.object(console.secrets, "token_hex", return_value="bench_A"), \
+                    contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as stopped:
+                console.main(["--port", "fixture", "--reconcile", str(path), "--json"])
+        self.assertEqual(stopped.exception.code, 1)
+        self.assertIn("saved command", error.getvalue())
+        self.assertEqual(port.writes, [b"@1 session bench_A\n"])
 
     def test_reboot_during_passive_reconciliation_and_command_sequence(self):
         old = dict(command="read realtime", boot=ATTACH["boot"], req=7, op=1,

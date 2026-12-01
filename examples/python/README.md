@@ -24,7 +24,9 @@ Každý příkaz má vlastní časový limit v sekundách od zahájení zápisu 
 python examples/python/sen059x_console.py --port COM7 --reconcile run.json --json
 ```
 
-Klient se dotáže na `job status` a při známé původní generaci také na `result <op>`. Vyhodnotí pouze uložený výsledek se shodnou původní identitou. Při restartu nebo přepsání výsledku zůstane účinek neznámý. Pro zrušení probíhající práce z Pythonu použij `job = client.wait(client.start("read realtime"), admission=True)`. Pokud má `job.op` a stále čeká na výsledek, `client.command(f"cancel {job.op}")` vrátí potvrzení řídicího příkazu a `client.wait(job)` vrátí výsledek původní operace. [Protokol konzole](../../docs/prompts/CLI_CONTRACT.md#machine-channel-for-the-host-runner)
+Klient se dotáže na `job status` a při známé původní generaci také na `result <op>`. Vyhodnotí pouze uložený výsledek se shodnou původní identitou. U zápisu ověří také způsob adresování, klíč a požadovanou hodnotu. V obnoveném výsledku uvádí pole `command` název příkazu z firmwaru a pole `data` jeho parametry a výsledek. Při restartu nebo přepsání výsledku zůstane účinek neznámý.
+
+Pro zrušení probíhající práce z Pythonu použij `job = client.wait(client.start("read realtime"), admission=True)`. Pokud má `job.op` a stále čeká na výsledek, `client.command(f"cancel {job.op}")` vrátí potvrzení řídicího příkazu a `client.wait(job)` vrátí výsledek původní operace. [Protokol konzole](../../docs/prompts/CLI_CONTRACT.md#machine-channel-for-the-host-runner)
 
 ## Přímý test přes USB–RS485
 

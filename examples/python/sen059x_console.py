@@ -54,7 +54,7 @@ def valid_record(r):
         return False
     if not (type(r["v"]) is int and r["v"] == 1
             and isinstance(r["boot"], str) and re.fullmatch("[0-9a-f]{16}", r["boot"])
-            and isinstance(r["session"], str) and NONCE.fullmatch(r["session"])
+            and (r["session"] is None or isinstance(r["session"], str) and NONCE.fullmatch(r["session"]))
             and type(r["req"]) is int and 1 <= r["req"] <= MAX_REQ
             and isinstance(r["cmd"], str) and isinstance(r["data"], dict)):
         return False
@@ -72,6 +72,10 @@ class Lines:
     def __init__(self):
         self.line = bytearray()
         self.overflow = False
+
+    def pending_record(self):
+        return (bool(self.line) and not self.overflow
+                and (self.line.startswith(PREFIX) or PREFIX.startswith(self.line)))
 
     def records(self, chunk):
         for byte in chunk:
@@ -102,6 +106,32 @@ def identity_ok(data):
                     for key in ("dirty", "libraryDirty")))
 
 
+def same_binding(left, right):
+    return all(k in left and k in right and type(left[k]) is type(right[k])
+               and left[k] == right[k] for k in BINDING)
+
+
+def matches_saved_write(words, data):
+    """Compare the operator's saved arguments with the write plan retained by the firmware."""
+    if words[0] in ("setaddr", "setbaud") and len(words) == 3:
+        key = "address" if words[0] == "setaddr" else "baud"
+        value = words[1]
+    elif len(words) == 5 and words[1] == "set":
+        key, value = words[2:4]
+    else:
+        return False
+    scope = "send-only" if words[0] == "broadcast" else "addressed"
+    if words[-1] != "confirm" or key != data.get("key") or scope != data.get("scope"):
+        return False
+    requested = data.get("requested")
+    if key == "uart-unit":
+        return type(requested) is int and {"mm": 0, "us": 1}.get(value) == requested
+    if key == "baud":
+        endpoint = data.get("newEndpoint")
+        requested = endpoint.get("baud") if isinstance(endpoint, dict) else None
+    return type(requested) is int and re.fullmatch(r"[0-9]{1,64}", value) is not None and int(value) == requested
+
+
 def successful(record, words, admission):
     if record["code"] != "OK":
         return False
@@ -111,8 +141,8 @@ def successful(record, words, admission):
     if data.get("disposition") != "Ok":
         return False
     kind = None
-    if record["cmd"] == "read":
-        kind = words[1] if len(words) == 2 else ""
+    if record["cmd"] in ("read", "watch"):
+        kind = words[1] if len(words) > 1 else ""
     elif record["cmd"] == "readreg" and len(words) == 2:
         try:
             register = int(words[1], 16 if words[1].startswith("0x") else 10)
@@ -127,9 +157,13 @@ def successful(record, words, admission):
             and data.get("kind") == sample.get("kind") == kind
             and type(data.get("address")) is int and 1 <= data["address"] <= 254
             and type(data.get("bindingGeneration")) is int and data["bindingGeneration"] > 0
-            and all(type(sample.get(k)) is type(data[k]) and sample[k] == data[k] for k in BINDING)
-            and (admission is None or all(admission.get(k) == data[k] for k in BINDING))
+            and same_binding(sample, data)
+            and (admission is None or (admission.get("kind") == kind and same_binding(admission, data)))
             and sample.get("valid") is True and sample.get("fresh") is True
+            and sample.get("quality") == "Usable"
+            and sample.get("unit") == {"temperature": "degC", "echo": "us"}.get(kind, "mm")
+            and type(sample.get("raw")) is int and 0 <= sample["raw"] <= 65535
+            and type(sample.get("observationMs")) is int and sample["observationMs"] >= 0
             and type(sample.get("ageMs")) is int and sample["ageMs"] >= 0
             and type(sample.get("sampleGeneration")) is int and sample["sampleGeneration"] > 0
             and type(sample.get("value")) in (int, float))
@@ -224,11 +258,14 @@ class Console:
     def receive(self, chunk):
         for r in self.lines.records(chunk):
             req = self.requests.get(r["req"])
-            if (not self.connected or r["session"] != self.session or req is None
-                    or req.cmd != r["cmd"] or req.error):
+            if not self.connected or req is None or req.cmd != r["cmd"]:
+                continue
+            if r["session"] not in (None, self.session):
                 continue
             if self.boot is not None and r["boot"] != self.boot:
                 self.disconnect("boot changed, attach a fresh session")
+                continue
+            if r["session"] is None or req.error:
                 continue
             if req.terminal is not None:
                 if r["op"] == req.op:
@@ -274,6 +311,12 @@ class Console:
 
     def reconcile(self, old):
         """Passively look up a previous unknown request. Return its matching terminal or None."""
+        command = old["command"]
+        words = command.split() if isinstance(command, str) else []
+        if not words or canonical(words) != old["cmd"]:
+            raise ValueError("saved command does not match its canonical name")
+        if type(old["req"]) is not int or not 1 <= old["req"] <= MAX_REQ:
+            raise ValueError("invalid saved request ID")
         status = self.command("job status")
         if (not self.connected or old["boot"] != self.boot or old["session"] == self.session
                 or status.summary()["outcome"] != "success"):
@@ -289,11 +332,13 @@ class Console:
         if lookup.error or not lookup.terminal or lookup.terminal["code"] != "OK":
             return None
         r = lookup.terminal["data"].get("result")
-        if (valid_record(r) and r["phase"] == "done" and r["op"] == op
+        if (valid_record(r) and r["session"] is not None and r["phase"] == "done" and r["op"] == op
                 and all(r[key] == old[key] for key in keys)):
+            if old["cmd"] in ("config set", "broadcast set") and not matches_saved_write(words, r["data"]):
+                return None
             admission = old.get("admission")
-            if admission and old["cmd"] in ("read", "readreg"):
-                if any(r["data"].get(key) != admission.get(key) for key in BINDING):
+            if admission is not None and old["cmd"] in ("read", "readreg", "watch"):
+                if not isinstance(admission, dict) or not same_binding(r["data"], admission):
                     return None
             return r
         return None
@@ -400,11 +445,11 @@ def run(stream, args, replay=False):
         if replay:
             stream.drain(client)
     if not replay and client.connected:
-        # Inspect trailing records already in flight before publishing the run. Human output
-        # cannot extend this window, even if it arrives continuously.
+        # Allow a record that started during closure one request timeout to finish.
         close_at = client.clock() + min(0.05, client.timeout)
         while client.connected:
-            left = close_at - client.clock()
+            deadline = close_at + client.timeout if client.lines.pending_record() else close_at
+            left = deadline - client.clock()
             if left <= 0:
                 break
             try:
@@ -415,13 +460,18 @@ def run(stream, args, replay=False):
             if not chunk:
                 break
             client.receive(chunk)
+    if client.connected and client.lines.pending_record():
+        client.disconnect("incomplete trailing console record")
     rows = [req.summary() for req in client.requests.values()]
     if replay and all(row["outcome"] == "success" for row in rows) and stream.file.read(1):
         raise ValueError("unconsumed fixture exchange")
     if recovered:
         if any(row["outcome"] == "unknown" for row in rows):
             recovered.error = "missing correlated reconciliation response"
-        rows.append(recovered.summary())
+        recovery = recovered.summary()
+        if recovered.terminal and not recovered.error:
+            recovery["command"] = recovered.terminal["cmd"]
+        rows.append(recovery)
     if not client.connected:
         report["error"] = client.connection_error
     report.update(session=client.session, boot=client.boot, identity=client.identity, results=rows)
