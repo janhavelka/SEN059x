@@ -1,0 +1,461 @@
+#!/usr/bin/env python3
+"""Schema-1 client for the SEN059x example firmware console (Python 3.9+)."""
+
+import argparse
+from dataclasses import dataclass
+import json
+import math
+import re
+import secrets
+import sys
+import time
+
+
+PREFIX = b"SEN059X "
+MAX_RECORD = 2048  # Includes prefix and LF.
+MAX_REQ = 2**32 - 1
+NONCE = re.compile(r"[A-Za-z0-9_-]{1,32}")
+ALIASES = {"?": "help", "ver": "version", "sample": "latest", "stop": "cancel",
+           "diag": "diagnose", "readbaud": "config read", "setaddr": "config set",
+           "setbaud": "config set", "job": "job status", "broadcast": "broadcast set"}
+MEASUREMENTS = {0x0100: "processed", 0x0101: "realtime", 0x0102: "temperature", 0x010A: "echo"}
+BINDING = ("model", "address", "bindingGeneration", "register")
+
+
+def canonical(words):
+    if words[0] == "config":
+        return "config set" if words[1:2] == ["set"] else "config read"
+    return ALIASES.get(words[0], words[0])
+
+
+def is_job(cmd, words):
+    if cmd in ("config set", "broadcast set"):
+        return words[-1] == "confirm"
+    return cmd in ("read", "watch", "config read", "readreg", "readregs", "diagnose")
+
+
+def unique_fields(pairs):
+    result = dict(pairs)
+    if len(result) != len(pairs):
+        raise ValueError("duplicate JSON field")
+    return result
+
+
+def finite_float(token):
+    value = float(token)
+    if not math.isfinite(value):
+        raise ValueError("nonfinite JSON number")
+    return value
+
+
+def valid_record(r):
+    if not isinstance(r, dict) or not {"v", "boot", "session", "req", "cmd", "phase",
+                                        "op", "code", "detail", "data"} <= r.keys():
+        return False
+    if not (type(r["v"]) is int and r["v"] == 1
+            and isinstance(r["boot"], str) and re.fullmatch("[0-9a-f]{16}", r["boot"])
+            and isinstance(r["session"], str) and NONCE.fullmatch(r["session"])
+            and type(r["req"]) is int and 1 <= r["req"] <= MAX_REQ
+            and isinstance(r["cmd"], str) and isinstance(r["data"], dict)):
+        return False
+    if r["op"] is not None and not (type(r["op"]) is int and 0 < r["op"] < 2**64):
+        return False
+    if r["phase"] == "accepted":
+        return r["op"] is not None and r["code"] is None and r["detail"] is None
+    return (r["phase"] == "done" and isinstance(r["code"], str)
+            and re.fullmatch("[A-Z_]+", r["code"]) and type(r["detail"]) is int)
+
+
+class Lines:
+    """Keep at most one bounded wire line. An overflowing line ends at the next LF."""
+
+    def __init__(self):
+        self.line = bytearray()
+        self.overflow = False
+
+    def records(self, chunk):
+        for byte in chunk:
+            if byte == 10:
+                line = bytes(self.line)
+                self.line.clear()
+                overflow, self.overflow = self.overflow, False
+                if overflow or not line.startswith(PREFIX):
+                    continue
+                try:
+                    record = json.loads(line[len(PREFIX):].decode("utf-8"), object_pairs_hook=unique_fields,
+                                        parse_constant=finite_float, parse_float=finite_float)
+                except (ValueError, RecursionError):
+                    continue
+                if valid_record(record):
+                    yield record
+            elif len(self.line) == MAX_RECORD - 1:
+                self.overflow = True
+            else:
+                self.line.append(byte)
+
+
+def identity_ok(data):
+    fields = ("firmwareRevision", "libraryVersion", "libraryRevision", "framework",
+              "frameworkVersion", "target", "board")
+    return (all(isinstance(data.get(key), str) and data[key].strip() for key in fields)
+            and all(key in data and type(data[key]) in (bool, type(None))
+                    for key in ("dirty", "libraryDirty")))
+
+
+def successful(record, words, admission):
+    if record["code"] != "OK":
+        return False
+    data = record["data"]
+    if record["op"] is None:
+        return not is_job(record["cmd"], words)
+    if data.get("disposition") != "Ok":
+        return False
+    kind = None
+    if record["cmd"] == "read":
+        kind = words[1] if len(words) == 2 else ""
+    elif record["cmd"] == "readreg" and len(words) == 2:
+        try:
+            register = int(words[1], 16 if words[1].startswith("0x") else 10)
+        except ValueError:
+            return False
+        kind = MEASUREMENTS.get(register)
+    if kind is None:
+        return True
+    sample = data.get("sample")
+    return (isinstance(sample, dict) and data.get("model") in ("SEN0591", "SEN0592")
+            and type(data.get("register")) is int and MEASUREMENTS.get(data["register"]) == kind
+            and data.get("kind") == sample.get("kind") == kind
+            and type(data.get("address")) is int and 1 <= data["address"] <= 254
+            and type(data.get("bindingGeneration")) is int and data["bindingGeneration"] > 0
+            and all(type(sample.get(k)) is type(data[k]) and sample[k] == data[k] for k in BINDING)
+            and (admission is None or all(admission.get(k) == data[k] for k in BINDING))
+            and sample.get("valid") is True and sample.get("fresh") is True
+            and type(sample.get("ageMs")) is int and sample["ageMs"] >= 0
+            and type(sample.get("sampleGeneration")) is int and sample["sampleGeneration"] > 0
+            and type(sample.get("value")) in (int, float))
+
+
+@dataclass
+class Request:
+    command: str
+    session: str
+    boot: str
+    req: int
+    deadline: float
+    op: int = None
+    admission: dict = None
+    terminal: dict = None
+    error: str = None
+
+    @property
+    def cmd(self):
+        return canonical(self.command.split())
+
+    def summary(self):
+        row = dict(command=self.command, boot=self.boot, session=self.session, req=self.req,
+                   cmd=self.cmd, op=self.op)
+        if self.error or self.terminal is None:
+            return dict(row, outcome="unknown", error=self.error or "missing terminal",
+                        admission=self.admission)
+        r = self.terminal
+        data = r["data"]
+        return dict(row, outcome="success" if successful(r, self.command.split(), self.admission) else "failed",
+                    code=r["code"], detail=r["detail"], disposition=data.get("disposition"),
+                    elapsedMs=data.get("elapsedMs"), data=data)
+
+
+class Console:
+    """One attachment. start()/wait() allow a passive query or cancel during a job."""
+
+    def __init__(self, stream, timeout=2.0, clock=time.monotonic):
+        if not math.isfinite(timeout) or timeout <= 0:
+            raise ValueError("timeout must be finite and positive")
+        self.stream, self.timeout, self.clock = stream, timeout, clock
+        self.lines = Lines()
+        self.requests = {}
+        self.session = self.boot = self.identity = None
+        self.connection_error = None
+        self.next_req = 1
+
+    @property
+    def connected(self):
+        return self.connection_error is None
+
+    def attach(self, nonce=None):
+        if self.session is not None:
+            raise ValueError("open a fresh Console for a new attachment")
+        self.session = secrets.token_hex(16) if nonce is None else nonce
+        if not NONCE.fullmatch(self.session):
+            raise ValueError("invalid session nonce")
+        return self.wait(self._send("session " + self.session))
+
+    def start(self, command):
+        if not self.connected or self.identity is None:
+            raise ValueError("attach a fresh session before sending commands")
+        if command.split()[:1] == ["session"]:
+            raise ValueError("use attach() for a new session")
+        return self._send(command)
+
+    def _send(self, command):
+        if self.next_req > MAX_REQ:
+            raise ValueError("request IDs exhausted, attach a fresh session")
+        words = command.split()
+        line = f"@{self.next_req} {command}"
+        if (not words or not re.fullmatch(r"[\x20-\x7e\t]+", command) or len(line) > 192
+                or len(words) > 9 or any(len(word) > 64 for word in words)):
+            raise ValueError("invalid console command or line length")
+        req = Request(command, self.session, self.boot, self.next_req, self.clock() + self.timeout)
+        self.requests[req.req] = req
+        self.next_req += 1
+        wire = (line + "\n").encode("ascii")
+        try:
+            if self.stream.write(wire, self.timeout) != len(wire):
+                raise OSError("incomplete command write")
+        except OSError as exc:
+            self.disconnect(str(exc))
+        return req
+
+    def disconnect(self, reason):
+        self.connection_error = reason
+        for req in self.requests.values():
+            if req.terminal is None and not req.error:
+                req.error = reason
+
+    def receive(self, chunk):
+        for r in self.lines.records(chunk):
+            req = self.requests.get(r["req"])
+            if (not self.connected or r["session"] != self.session or req is None
+                    or req.cmd != r["cmd"] or req.error):
+                continue
+            if self.boot is not None and r["boot"] != self.boot:
+                self.disconnect("boot changed, attach a fresh session")
+                continue
+            if req.terminal is not None:
+                if r["op"] == req.op:
+                    req.error = "duplicate response after terminal"
+                    if req.cmd == "session":
+                        self.disconnect(req.error)
+                continue
+            if self.clock() >= req.deadline:
+                req.error = "deadline expired without a correlated terminal"
+                continue
+            if r["phase"] == "accepted":
+                if is_job(req.cmd, req.command.split()) and req.op is None:
+                    req.op = r["op"]
+                    req.admission = r["data"]
+                continue
+            if r["op"] != req.op:
+                continue
+            if r["code"] == "OK" and req.op is None and is_job(req.cmd, req.command.split()):
+                continue  # A successful live job requires its admission and matching generation.
+            if req.cmd == "session":
+                if r["code"] != "OK" or not identity_ok(r["data"]):
+                    req.error = "handshake rejected or missing build identity"
+                    continue
+                self.identity = r["data"]
+                self.boot = req.boot = r["boot"]
+            req.terminal = r
+
+    def wait(self, req, *, admission=False):
+        """Stop at a terminal, an optional admission, disconnect or the original deadline."""
+        while req.terminal is None and not req.error and not (admission and req.op):
+            left = req.deadline - self.clock()
+            if left <= 0:
+                req.error = "deadline expired without a correlated terminal"
+                break
+            try:
+                self.receive(self.stream.read(left))
+            except OSError as exc:
+                self.disconnect(str(exc))
+        return req
+
+    def command(self, text):
+        return self.wait(self.start(text))
+
+    def reconcile(self, old):
+        """Passively look up a previous unknown request. Return its matching terminal or None."""
+        status = self.command("job status")
+        if (not self.connected or old["boot"] != self.boot or old["session"] == self.session
+                or status.summary()["outcome"] != "success"):
+            return None
+        keys = ("boot", "session", "req", "cmd")
+        op = old["op"]
+        state = status.terminal["data"]
+        if op is None and all(state.get(key) == old[key] for key in keys):
+            op = state.get("op")
+        if type(op) is not int or op <= 0:
+            return None
+        lookup = self.command(f"result {op}")
+        if lookup.error or not lookup.terminal or lookup.terminal["code"] != "OK":
+            return None
+        r = lookup.terminal["data"].get("result")
+        if (valid_record(r) and r["phase"] == "done" and r["op"] == op
+                and all(r[key] == old[key] for key in keys)):
+            admission = old.get("admission")
+            if admission and old["cmd"] in ("read", "readreg"):
+                if any(r["data"].get(key) != admission.get(key) for key in BINDING):
+                    return None
+            return r
+        return None
+
+
+class SerialStream:
+    def __init__(self, port):
+        self.port = port
+
+    def write(self, data, timeout):
+        self.port.write_timeout = timeout
+        return self.port.write(data)
+
+    def read(self, timeout):
+        self.port.timeout = timeout
+        return self.port.read(max(1, min(512, self.port.in_waiting)))
+
+
+class Replay:
+    """Recorded request/output pairs. Release each response only after its exact request."""
+
+    def __init__(self, file):
+        self.file = file
+        self.output = b""
+
+    def nonce(self):
+        first = self.file.readline(65537)
+        self.file.seek(0)
+        if len(first) > 65536:
+            raise ValueError("oversized fixture handshake")
+        words = json.loads(first)["command"].split()
+        if len(words) != 3 or words[:2] != ["@1", "session"]:
+            raise ValueError("fixture must begin with @1 session <nonce>")
+        return words[2]
+
+    def write(self, data, timeout):
+        row = self.file.readline(65537)
+        if not row or len(row) > 65536:
+            raise OSError("missing or oversized fixture exchange")
+        exchange = json.loads(row)
+        if exchange["command"] + "\n" != data.decode("ascii") or self.output:
+            raise OSError("fixture request sequence mismatch")
+        self.output = exchange["output"].encode("utf-8")
+        return len(data)
+
+    def read(self, timeout):
+        if not self.output:
+            raise OSError("fixture ended without a terminal")
+        chunk, self.output = self.output[:512], self.output[512:]
+        return chunk
+
+    def drain(self, client):
+        while self.output:
+            client.receive(self.read(0))
+
+
+def print_report(report, as_json):
+    if as_json:
+        print(json.dumps(report, ensure_ascii=True, allow_nan=False))
+        return
+    identity = report["identity"] or {}
+    print(f'{report["suite"]} ({report["fixture"]}), session {report["session"]}, '
+          f'boot {report["boot"]}, firmware {identity.get("firmwareRevision")}, '
+          f'library {identity.get("libraryVersion")} ({identity.get("libraryRevision")}), '
+          f'board {identity.get("board")}, target {identity.get("target")}')
+    for row in report["results"]:
+        print(f'@{row["req"]} {row["command"]}  {row["outcome"]}  '
+              f'{row.get("code", "")} detail={row.get("detail")} op={row["op"]} '
+              f'disposition={row.get("disposition")} elapsedMs={row.get("elapsedMs")}')
+        print(json.dumps(row.get("data", row.get("error")), ensure_ascii=True))
+    if report.get("error"):
+        print(report["error"])
+
+
+def run(stream, args, replay=False):
+    client = Console(stream, args.timeout)
+    commands = args.command or (["model SEN0592", "read realtime"] if replay else ["version"])
+    report = dict(suite="console-smoke" if not args.command else "console-commands",
+                  fixture="dispatcher-replay" if replay else "serial-console")
+    req = client.attach(stream.nonce() if replay else None)
+    if replay:
+        stream.drain(client)
+    recovered = None
+    if args.reconcile:
+        with open(args.reconcile, "rb") as file:
+            unknown = [row for row in json.load(file)["results"] if row["outcome"] == "unknown"]
+        if len(unknown) != 1:
+            raise ValueError("reconciliation requires a report with one unknown request")
+        old = unknown[0]
+        # Only the two passive commands in reconcile() may reach the console here.
+        original = Request(old["command"], old["session"], old["boot"], old["req"], 0,
+                           op=old["op"], admission=old.get("admission"))
+        if req.summary()["outcome"] == "success":
+            original.terminal = client.reconcile(old)
+        if original.terminal:
+            original.op = original.terminal["op"]
+        recovered = original
+        commands = []
+        report["suite"] = "passive-reconciliation"
+    for command in commands:
+        if not client.connected or req.summary()["outcome"] != "success":
+            break
+        req = client.command(command)
+        if replay:
+            stream.drain(client)
+    if not replay and client.connected:
+        # Inspect trailing records already in flight before publishing the run. Human output
+        # cannot extend this window, even if it arrives continuously.
+        close_at = client.clock() + min(0.05, client.timeout)
+        while client.connected:
+            left = close_at - client.clock()
+            if left <= 0:
+                break
+            try:
+                chunk = stream.read(left)
+            except OSError as exc:
+                client.disconnect(str(exc))
+                break
+            if not chunk:
+                break
+            client.receive(chunk)
+    rows = [req.summary() for req in client.requests.values()]
+    if replay and all(row["outcome"] == "success" for row in rows) and stream.file.read(1):
+        raise ValueError("unconsumed fixture exchange")
+    if recovered:
+        if any(row["outcome"] == "unknown" for row in rows):
+            recovered.error = "missing correlated reconciliation response"
+        rows.append(recovered.summary())
+    if not client.connected:
+        report["error"] = client.connection_error
+    report.update(session=client.session, boot=client.boot, identity=client.identity, results=rows)
+    print_report(report, args.json)
+    return 0 if client.connected and all(row["outcome"] == "success" for row in rows) else 1
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--port", help="example board console port")
+    source.add_argument("--replay", help="recorded console smoke fixture")
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument("--command", action="append", help="send a command (repeat in order)")
+    action.add_argument("--reconcile", metavar="REPORT", help="passively query a prior unknown request")
+    parser.add_argument("--baud", type=int, default=115200, help="console baud rate")
+    parser.add_argument("--timeout", type=float, default=2.0, help="seconds per whole request")
+    parser.add_argument("--json", action="store_true", help="print a machine-readable run summary")
+    args = parser.parse_args(argv)
+    if args.reconcile and not args.port:
+        parser.error("--reconcile requires a fresh --port connection")
+    try:
+        if args.replay:
+            with open(args.replay, "rb") as file:
+                return run(Replay(file), args, replay=True)
+        try:
+            import serial
+        except ImportError:
+            parser.error("install pyserial to use --port")
+        with serial.Serial(args.port, args.baud, timeout=0) as port:
+            return run(SerialStream(port), args)
+    except (OSError, ValueError, KeyError) as exc:
+        parser.exit(1, f"console: {exc}\n")
+
+
+if __name__ == "__main__":
+    sys.exit(main())
