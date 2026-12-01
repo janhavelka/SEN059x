@@ -3,6 +3,7 @@
 
 import importlib.util
 import json
+import os
 from pathlib import Path
 import re
 import shutil
@@ -207,11 +208,28 @@ class VersionGeneratorTests(unittest.TestCase):
         verify(component, self.root, "unknown", "unknown", sha, "dirty")
         verify(self.root, self.root, sha, "dirty", sha, "dirty")
 
+        # A build run from a Git hook can inherit the enclosing application's repository.
+        with patch.dict(os.environ, GIT_DIR=str(self.root / ".git")):
+            verify(component, self.root, "unknown", "unknown", sha, "dirty")
+
+        self.git("-C", str(component), "init", "--quiet")
+        self.git("-C", str(component), "add", "library.json")
+        self.git("-C", str(component), "commit", "--quiet", "-m", "Library")
+        library_full_sha = self.git("-C", str(component), "rev-parse", "HEAD")
+        app_full_sha = self.git("rev-parse", "HEAD")
+        self.assertNotEqual(library_full_sha, app_full_sha)
+        # Preserve ordinary Git settings while ignoring a foreign repository selector.
+        with patch.dict(os.environ, GIT_DIR=str(component / ".git"), GIT_CONFIG_COUNT="1",
+                        GIT_CONFIG_KEY_0="core.abbrev", GIT_CONFIG_VALUE_0=str(len(app_full_sha))):
+            verify(component, self.root, library_full_sha, "clean", app_full_sha, "dirty")
+
     def test_failed_status_preserves_verified_revision(self):
+        self.git("init", "--quiet")
         spec = importlib.util.spec_from_file_location("generate_version", ROOT / FILES[-1])
         generator = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(generator)
         results = (
+            subprocess.CompletedProcess([], 0, "GIT_DIR\nGIT_INDEX_FILE\n", ""),
             subprocess.CompletedProcess([], 0, str(self.root) + "\n", ""),
             subprocess.CompletedProcess([], 0, "0ab1234\n", ""),
             subprocess.CompletedProcess([], 128, " M library.json\n", "status failed"),

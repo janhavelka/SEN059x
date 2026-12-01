@@ -22,6 +22,7 @@ Standalone commands:
 from __future__ import annotations
 
 import json
+import os
 import re
 import subprocess
 import sys
@@ -119,11 +120,12 @@ def _macro_prefix(namespace: str) -> str:
     return "".join(ch if ch.isalnum() else "_" for ch in namespace).upper()
 
 
-def _git_output(root: Path, *args: str) -> Optional[str]:
+def _git_output(root: Path, *args: str, env: Optional[Dict[str, str]] = None) -> Optional[str]:
     try:
         result = subprocess.run(
             ["git", "--no-optional-locks", *args],
             cwd=root,
+            env=env,
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -136,14 +138,23 @@ def _git_output(root: Path, *args: str) -> Optional[str]:
 
 
 def _get_git_info(root: Path) -> Tuple[str, str]:
-    # Git discovers enclosing repositories even when root is an installed archive.
-    top_level = _git_output(root, "rev-parse", "--show-toplevel")
+    if not (root / ".git").exists():  # Both a checkout directory and a worktree gitfile qualify.
+        return "unknown", "unknown"
+    # Git hooks can export their caller's repository, worktree and index.
+    local_vars = _git_output(root, "rev-parse", "--local-env-vars")
+    if not local_vars:
+        return "unknown", "unknown"
+    env = os.environ.copy()
+    for name in local_vars.splitlines():
+        if not name.startswith("GIT_CONFIG"):  # Preserve caller settings such as safe.directory.
+            env.pop(name, None)
+    top_level = _git_output(root, "rev-parse", "--show-toplevel", env=env)
     if not top_level or Path(top_level).resolve() != root.resolve():
         return "unknown", "unknown"
-    commit = _git_output(root, "rev-parse", "--short", "HEAD")
+    commit = _git_output(root, "rev-parse", "--short", "HEAD", env=env)
     if not commit or not re.fullmatch(r"[a-f0-9]{4,64}", commit):
         return "unknown", "unknown"
-    changes = _git_output(root, "status", "--porcelain", "--untracked-files=no")
+    changes = _git_output(root, "status", "--porcelain", "--untracked-files=no", env=env)
     return commit, "unknown" if changes is None else ("dirty" if changes else "clean")
 
 
