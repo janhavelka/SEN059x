@@ -37,7 +37,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 24 | `runner-evidence` | Complete |
 | 24A | `runner-audit` | Complete |
 | 25 | `package-exports` | Complete |
-| 26 | `version-provenance` | In progress |
+| 26 | `version-provenance` | Complete |
 | 27 | `verified-package` | Planned |
 | 27A | `package-audit` | Planned |
 | 28 | `bench-measurements` | Planned |
@@ -2723,3 +2723,13 @@ The wrapper published the 17 phase-b paths at `56b2c2045da89e2d560e3d65490c3777d
 With `$r='C:/esp/build/sen059x-loop/26c-175205/final'`, PlatformIO 6.1.19 used the recorded offline SPDX index and Compote 2.5.2 used the SDK environment. Both new archives passed `python -B scripts/check_package.py --archive <file> --prepare-idf <dir>` for all 30 entries. The installed Release CTest passed 1/1 in each of `$r/pio/host-build` and `$r/compote/host-build`. The retained synthetic `1.2.3-dev.4` Release consumer passed 1/1. The PlatformIO and Compote archive SHA-256 digests are `7683994b77eee5074b4a25fbcf1ea8e74462bbd5089362a998ac2c52981222d2` and `fa1895bd70077306d59e0e49cdede26d2825d354c22c21e67415fb7d1c98cb73`. From the repository root, `python -B "$r/verify-archive-identity.py"` repeats the detached and enclosing-parent cases on both archives, including inherited `GIT_DIR` and an actual failed status. Both library fields stayed unknown throughout. The independently known app SHA reported clean, dirty and unknown as expected.
 
 Phase d requires the wrapper acceptance receipt and CI on the published correction. Stage 27 owns the remaining SDK matrix. Per-SKU bench evidence remains in 09A and 24A.
+
+### 26 — Version provenance acceptance, phase d
+
+`version-provenance` passed on clean `39871a777cde9334bbebf7629dd8f561841e9951`. The wrapper published the four phase-c paths and verified `main` and `origin/main` at that SHA. Receipt `local-checks/20261201-183707-acceptance-74352/receipt.json` passed whitespace, Release Ninja configure and build, and all 35 native tests. CI passed on the same SHA. [CI run 46702490377](https://github.com/janhavelka/SEN059x/actions/runs/46702490377)
+
+Repeated `python -B scripts/generate_version.py check` preserved the bytes of all four version files. The focused discovery command from phase a passed 9/9, including repeated fixture `check` and `sync` with byte and timestamp snapshots. Python discovery passed 73/73. The public identifiers and overrides listed in phase a remain intact. Source and installed packages report `0.0.0-dev.0` with `VERSION_CODE` and `VERSION_INT` both zero. The two retained archives matched their recorded hashes and passed `python -B scripts/check_package.py --archive <file>` for all 30 entries apiece. Both installed Release consumers and the synthetic `1.2.3-dev.4` consumer with numeric aliases `10203` passed 1/1 each using the phase-c commands. [Public header](../../include/SEN059x/Version.h) · [Installed consumer checks](../../scripts/fixtures/idf_package_consumer/desktop/main.cpp)
+
+Two fresh parallel reviewers covered requirements, scope and simplicity against the pinned peer, and correctness, edge cases and test adequacy against the actual installations. The fixture reviewer reproduced the parent SHA leak on both archives at `56b2c20` and verified that the `scripts/generate_version.py` correction removes it. On the final SHA, `build-identity` returned `39871a7/clean` for each identity in the shared checkout. The lead reran `python -B "$r/verify-archive-identity.py"` with the phase-c archive root. The detached and nested libraries stayed `unknown/unknown`, including with inherited Git selectors and clean or dirty enclosing apps. When Git status exited 128, the app kept its own SHA and reported unknown state. The independent recheck in `C:/esp/build/sen059x-loop/26d-archive-review/results.log` also verified recovery after restoring the index. Neither reviewer found a remaining in-scope defect.
+
+The phase-c `test_machine_protocol.py` command passed 56 operation pairs. The exact identity cases also passed on the accepted Release Ninja executable, with two library SHAs at the same SemVer, separate firmware fields, framework/version, target, board and schema 1 on `version`/`ver` and the correlated handshake. Both identity cases sent zero bus frames. The crossed-SHA control failed as expected. Logs are in `C:/esp/build/sen059x-loop/26d-183705/`. Stage 27 can consume this handoff and owns the full SDK matrix. Physical gaps for each SKU remain in 09A and 24A.
