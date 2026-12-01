@@ -3057,3 +3057,50 @@ For **each SKU**, 4800, 9600, 14400, 19200, 38400, 57600, 76800 and 115200 baud 
 - The live runner restores a changed word immediately. Where the observation must occur **before restoration**, use the board console to inspect the verified setting. For a changed SEN0591 range level, capture both `read realtime` and `read processed` timing at that level, then restore it. Check RS485 distance in mm across UART-unit changes. Attribute any observed switch or UART output to the exact mode-capable part and fixture. Record persistence separately through a permitted power cycle and addressed readback.
 
 **Independent review and checks.** Two fresh parallel reviews covered (1) requirements, scope and SKU setting bounds against the manufacturer tables and dispatcher, and (2) implementation correctness, edge cases, tests and simplicity through the clients and campaign. The lead confirmed the original-word guard, single confirmation and addressed verification paths. When the requested word equals the original, the runner skips the restoration write and sets `restored=True`. Record an unchanged verified value in that case. Evidence of a change and restoration requires two distinct words and a final addressed FC03 at the restored endpoint. At the planning SHA, `python -B -m unittest discover -s test -p <file>` passed for `test_live_suites.py` (5), `test_console_client.py` (26) and `test_frame_sources.py` (1, six exchanges across four manuals). These checks used offline fixtures. The handoff records the wrapper's Release Ninja commands. Physical acceptance remains open for both SKUs.
+
+### 29 — Physical commissioning coverage, phase b
+
+The wrapper published the phase-a ledger as `41d05ecf345b4ee7871d05c811dd28952cb0d2c0` on synchronized `main`. The diff from `1fff07d` contains only the planning entry and status change. The new dispatch and handoff supplied no fixture record for either SKU. The SEN0591 in the owner-choice document is an example. No port was opened and neither sensor was power cycled. [Owner choices](../open-questions.md#which-isolated-commissioning-changes-can-the-bench-qualify)
+
+| SKU | Unit, supply and port | Original / current address and baud | Restoration | Power-cycle persistence |
+| --- | --- | --- | --- | --- |
+| SEN0591 (3 m) | No marked isolated unit, measured supply or port recorded | Both unknown | Untested, no change attempted | Untested, no power-cycle authorization |
+| SEN0592 (5 m) | No marked isolated unit, measured supply or port recorded | Both unknown | Untested, no change attempted | Untested, no power-cycle authorization |
+
+For every **addressed** row, the original register word, recovery endpoint and permission for a change and its restoration are missing. Every **vendor** row also lacks permission for that key’s isolated send to `0xFF`. No requested word or intended endpoint was selected for a physical run. Neither SKU has a preview or confirmation, FC06 bytes or exception, ACK or measured ACK baud, vendor TX/drain/echo/RX trace, or same-register FC03 for a change or restoration. The current word for every row is unknown. [Setting cases](OPERATIONS.csv)
+
+| Register | Key | Write path | SEN0591 | SEN0592 |
+| --- | --- | --- | --- | --- |
+| `0x0200` | address | Addressed | Untested | Untested |
+| `0x0200` | address | Vendor | Untested | Untested |
+| `0x0201` | baud | Addressed | Untested | Untested |
+| `0x0201` | baud | Vendor | Untested | Untested |
+| `0x0205` | polarity | Addressed | Untested | Untested |
+| `0x0205` | polarity | Vendor | Untested | Untested |
+| `0x0206` | threshold | Addressed | Untested | Untested |
+| `0x0206` | threshold | Vendor | Untested | Untested |
+| `0x0208` | angle | Addressed | Untested | Untested |
+| `0x0208` | angle | Vendor | Untested | Untested |
+| `0x0209` | uart-unit | Addressed | Untested | Untested |
+| `0x0209` | uart-unit | Vendor | Untested | Untested |
+| `0x021A` | noise | Addressed | Untested | Untested |
+| `0x021A` | noise | Vendor | Untested | Untested |
+| `0x021F` | range | Addressed | Untested | Untested |
+| `0x021F` | range | Vendor | Untested | Untested |
+
+Both SKUs lack an authorized starting endpoint for an addressed read of `0x0201`. No rate has an observed readback. Addresses 248–254 also remain untested on each SKU under the isolated manufacturer profile. [Register map, DFRobot table 2](../reference/protocol/registers.csv)
+
+| Sensor baud (bit/s) | Register code | SEN0591 addressed readback | SEN0592 addressed readback |
+| ---: | --- | --- | --- |
+| 4800 | `0x0002` | Untested | Untested |
+| 9600 | `0x0003` | Untested | Untested |
+| 14400 | `0x0004` | Untested | Untested |
+| 19200 | `0x0005` | Untested | Untested |
+| 38400 | `0x0006` | Untested | Untested |
+| 57600 | `0x0007` | Untested | Untested |
+| 76800 | `0x0008` | Untested | Untested |
+| 115200 | `0x0009` | Untested | Untested |
+
+For SEN0591, the active range level and both real-time and processed timings at a changed, verified level remain unknown. For SEN0591 and SEN0592 separately, switch polarity and threshold at a physical output, automatic/controlled UART output units, and RS485 distance in mm across a UART-unit change remain unobserved. Neither SKU has an identified mode-capable DYP fixture or output trace. The next physical observation requires the fixture and authorizations listed in phase a. [Configuration reference](../reference/measurement-and-configuration.md#configuration-on-the-rs485-models)
+
+Two independent reviewers checked the phase-b diff. The first checked requirements, scope and SKU bounds against the register map, operation cases and console dispatch. The second checked correctness, edge cases, tests and simplicity against the live runner and client, including echo-only replies, endpoint mismatch and the unchanged-word case. The lead corrected the wording about sensor power and verified all 16 key/path rows and eight baud codes for both SKUs. The focused offline suites passed on `41d05ec`: five live-runner tests, 26 console-client tests and the six-exchange manufacturer-frame comparison. Phase c will review the published evidence. Both SKUs still require an authorized fixture for physical acceptance.
