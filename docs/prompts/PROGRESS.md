@@ -44,7 +44,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 29 | `bench-commissioning` | Blocked |
 | 30 | `bench-shared-bus` | Blocked |
 | 30A | `bench-audit` | Partial |
-| 31 | `operator-docs` | In progress |
+| 31 | `operator-docs` | Complete |
 | 32 | `delivery-review` | Planned |
 | 32A | `delivery-audit` | Planned |
 
@@ -3313,3 +3313,13 @@ Phase-c evidence is under `C:/esp/build/sen059x-loop/31c-080706`. The two correc
 The Release host executables in `local-verification/host` ran the copied first-read and commissioning commands. Grouped help, both cited excerpts and 59 repository links matched. The human/machine parity run passed 40 addressed and 16 isolated pairs, the runner smoke replay and 6 live-suite tests passed, and the fault campaign passed 54/54. See `first-read.txt`, `machine-parity.txt`, `faults.jsonl`, `lost-address-recovery.log` and `lost-baud.log`. Doxygen 1.13.2 rendered the index and public cache declaration. The probe self-test, version, promptset and whitespace checks passed. The two Arduino console builds and the default and alternate native console builds retain their phase-b evidence in `31b-073352`.
 
 Prompt 31 remains In progress for the phase-d wrapper receipt and CI on the newly published documentation revision. The review found no driver or integration defect. Neither SKU has an identified authorized physical fixture.
+
+### 31 — Operator documentation acceptance, phase d
+
+`operator-docs` is delivered at `601fe827653f39800180a591ba56cd88562d7504`. The wrapper published `commit_20261202-080706.json` on synchronized `main` and `origin/main`. Its parent is `7bffb4e0398e62b0081982b82388b6cd58c2648b`, and the reviewed diff changes only the README and this ledger. The six independent assignments above account for the corrections to the usable sample, the installed compile directory, and serial port and bus ownership. Phase d required no further walkthrough edits.
+
+- The clean-source phase-d acceptance receipt `local-checks/20261202-092207-acceptance-21788/receipt.json` records that exact SHA. Git whitespace, Release Ninja configure and build in `C:/esp/build/sen059x-loop/local-verification/host`, and CTest passed. The native test log `04.log` reports 35/35 passed.
+- Both installed README examples printed `751 mm, raw 751, age 25 ms` when rerun from the phase-c evidence in `C:/esp/build/sen059x-loop/31c-080706`. The runner smoke replay and `python -B scripts/generate_version.py check` passed. `first-read.txt`, `live.txt`, `commissioning.txt`, `lost-address-recovery.log` and `lost-baud.log` capture the host console and recovery. The entry points are the [README](../../README.md), [Arduino guide](../../examples/01_basic_bringup_cli/README.md), [ESP-IDF guide](../../examples/espidf_basic/README.md), [operator reference](../operator-cli.md), [package consumers](../IDF_PORT.md#build-the-package-consumers) and [FieldCore fixture](../fieldcore_handoff.md).
+- All 11 jobs passed in CI on the reviewed SHA. PlatformIO and the component manager packed and hashed both archives. ESP-IDF 5.5.5 verified the transferred archives and built their installed consumers and the native console. Both Arduino console profiles and both read-only probe configurations passed. The Release job retained dispatcher transcripts and generated the public Doxygen reference. The evidence job inspected the uploaded HTML, installed links and console handshakes. [CI run 46838673135](https://github.com/janhavelka/SEN059x/actions/runs/46838673135)
+
+Physical read, write and persistence checks remain open for SEN0591 and SEN0592 pending an identified authorized fixture for each. Prompt 32 can begin with the completed `verified-package`, `package-audit` and `operator-docs` handoffs and carry the per-SKU gaps into the delivery review.
