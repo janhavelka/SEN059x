@@ -43,7 +43,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 28 | `bench-measurements` | Blocked |
 | 29 | `bench-commissioning` | Blocked |
 | 30 | `bench-shared-bus` | Blocked |
-| 30A | `bench-audit` | In progress |
+| 30A | `bench-audit` | Partial |
 | 31 | `operator-docs` | Planned |
 | 32 | `delivery-review` | Planned |
 | 32A | `delivery-audit` | Planned |
@@ -3241,3 +3241,17 @@ The wrapper published the phase-b ledger as `90985450b4c13113412507223a14d459c03
 - **Multidrop attribution.** The lead traced the four scripted bindings and the wrong-address recovery case. The peer reply cannot settle the retired address-1 distance request. Its matching late reply is discarded. The prior 20 °C sample at 10 ms survives until the new temperature request returns 25 °C at 191 ms. The smoke replay has one binding. Neither SKU has a physical schedule and attributable exchanges from two retained bindings, or a controlled four-head firing sequence. [Recovery case](../../test/native/test_scheduler_recovery.cpp) · [Fixture requirements](#30---shared-bus-fixture-and-attribution-plan-phase-a)
 
 The lead verified the phase-b operation coverage for all six SKU/profile pairs in the retained runner audit at `669d92a`. All 543 transcripts identify host execution. The reviewers found no other correction. Prompts 28–30 remain Blocked for both SKUs. Phase d awaits a wrapper acceptance receipt on the published ledger revision.
+
+### 30A — Bench evidence disposition, phase d
+
+**Partial.** The audit verified the available host transcripts and manufacturer frames. SEN0591 (3 m) and SEN0592 (5 m) each have zero identified, authorized heads and zero attributable physical exchanges. For each SKU, the four measurement reads, eight setting reads, configuration block, eight addressed writes, eight vendor keys and eight baud-rate readbacks remain untested on hardware. Original and current endpoints, restoration, switch/UART effects and power-cycle persistence remain unresolved. The per-operation table records the fixture and authorization needed to reopen each case. [Per-SKU evidence](#30a--per-sku-bench-evidence-phase-b)
+
+The wrapper published the phase-c timing correction on synchronized `main` at `143326895b1fba949bf6be4762258000aa7f7c0d`. Acceptance receipt `20261202-065424-acceptance-66956` passed whitespace, native configure/build and all 35 native tests on that clean revision. CI passed on the same commit and on the earlier phase-b commit `9098545`. [Acceptance-revision CI](https://github.com/janhavelka/SEN059x/actions/runs/46820540762) · [Phase-b CI](https://github.com/janhavelka/SEN059x/actions/runs/46818167567)
+
+Three fresh reviewers rechecked measurement and timing, commissioning and restoration, and multidrop attribution against the original ranges and the published correction. The lead verified each result. No further correction was needed.
+
+- Both archived English manuals give an approximate, range-dependent 15–140 ms for real-time distance at `0x0101`. On the tested commit, `python -B examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt` returned 751 mm in 10 simulated ms for one SEN0592 binding. The probe self-test (`python -B examples/python/sen059x_probe.py --self-test`) and the six-frame comparison across four manuals passed. Target uncertainty, no-return behavior, subzero encoding and wire timing still require physical captures. [Timing reference](../reference/measurement-and-configuration.md#response-times-and-range-levels)
+- All six live-runner tests passed. The retained primary SEN0591 host transcripts 14 and 33 show an addressed threshold write with same-register FC03 and a vendor send with a separate addressed read, respectively. On both injected SKUs, a claimed vendor ACK or wrong follow-up endpoint stopped the runner with 100 mm last verified and 750 mm pending. Removing restoration readback left 750 mm last verified and 100 mm pending. [Runner tests](../../test/test_live_suites.py)
+- The scripted recovery case rejects the wrong peer and discards the matching late word. The old 20 °C sample survives until a new temperature exchange returns 25 °C. Physical fairness and cache isolation still need two retained bindings with a schedule and timestamped exchange per participant. Four-head acoustic runs total zero and require a controlled firing sequence and measured geometry. [Recovery case](../../test/native/test_scheduler_recovery.cpp)
+
+The physical audit remains open for both SKUs. Prompts 28–30 retain their Blocked dispositions. Prompt 31 can proceed on its completed software prerequisites. [Sequence](SEQUENCE.json)
