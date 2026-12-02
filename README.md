@@ -47,8 +47,9 @@ traffic. Use `help` for the grouped command list.
 [Operator reference and dispatcher transcript](https://github.com/janhavelka/SEN059x/blob/main/docs/operator-cli.md)
 
 From the checkout, a host script can run the same read over the **board console
-port**. Substitute the board's port for `COM7`. The offline replay uses captured
-dispatcher records and needs no board or pySerial.
+port**. Close the board monitor before starting the live runner and substitute
+the board's port for `COM7`. The offline replay uses captured dispatcher
+records and needs no board or pySerial.
 
 ```sh
 python examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt
@@ -56,8 +57,9 @@ python -m pip install pyserial
 python examples/python/sen059x_console.py --port COM7 --command "model SEN0591" --command "read realtime" --timeout 2 --json
 ```
 
-For a **direct USB–RS485 adapter**, use the separate read-only probe and the
-adapter's port. This wiring connects directly to the powered sensor.
+For a **direct USB–RS485 adapter**, disconnect the board controller from the
+sensor bus. Connect the adapter to the powered sensor and use the read-only
+probe on the adapter's port.
 
 ```sh
 python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --baud 115200 --mode realtime
@@ -176,13 +178,14 @@ int main() {
     return 1;
   }
   std::cout << *sample.usable.measurement.value << " mm, raw "
-            << sample.raw.measurement.rawWord << ", age " << *sample.usable.ageMs << " ms\n";
+            << sample.usable.measurement.rawWord << ", age " << *sample.usable.ageMs << " ms\n";
 }
 ```
 
 Verify either archive and run the [package checker's `--prepare-idf` step](https://github.com/janhavelka/SEN059x/blob/main/docs/IDF_PORT.md#build-the-package-consumers).
-It installs the package under `components/sen059x` even for the desktop build.
-Save the snippet as `readme.cpp` in that consumer directory and compile it there.
+Save the snippet as `readme.cpp` in the project root you passed to
+`--prepare-idf`. Run these commands from that root, which contains the
+installed library under `components/sen059x`.
 
 ```sh
 c++ -std=c++17 -I components/sen059x/include readme.cpp components/sen059x/src/*.cpp -o readme
@@ -192,16 +195,18 @@ c++ -std=c++17 -I components/sen059x/include readme.cpp components/sen059x/src/*
 The fixture prints `751 mm, raw 751, age 25 ms`. A successful frame decode
 can carry a raw word without a usable engineering value. A passive snapshot
 keeps the most recent raw and most recent usable observations separately.
-A failed exchange preserves both. Age uses the owner's monotonic completion
-clock. When the time is unknown, the usable observation has no age. At 25 ms
-with a 25 ms limit the sample is fresh. It becomes stale after that limit.
+The example prints the word and age that belong to the usable value, even if
+a later reply contains an out-of-range word. A failed exchange preserves both
+histories. Query age on the owner's monotonic millisecond clock before a full
+32-bit cycle has elapsed since completion. When completion time is unknown,
+the usable observation has no age. At 25 ms with a 25 ms limit the sample is
+fresh. It becomes stale after that limit.
 Inspect `Status::detail` for the full exception byte on a validated exception
 and `ReadResponseError` for the specific FC03 diagnostic.
 [Measurement cache declarations](include/SEN059x/MeasurementCache.h) ·
 [Published reply](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/protocol/modbus_vectors.csv)
 
 ## Shared RS485 bus
-
 
 Use a distinct unicast address per sensor and one outstanding request per
 bus. A one-word FC03 response carries the address, function and data, but
