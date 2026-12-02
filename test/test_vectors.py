@@ -1,10 +1,13 @@
 #!/usr/bin/env python3
 """Offline unittest of CRC/reference RTU vectors, no external dependencies."""
 from pathlib import Path
+from contextlib import redirect_stdout
 import csv
 import importlib.util
+import io
+import sys
 import unittest
-from unittest.mock import patch
+from unittest.mock import MagicMock, patch
 
 ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / 'examples' / 'python' / 'sen059x_probe.py'
@@ -76,10 +79,10 @@ class BenchPort:
 
 
 class TestBenchTransactions(unittest.TestCase):
-    def read(self, port, timeout=0.1):
+    def read(self, port, timeout=0.1, *, trace=None):
         with patch.object(sensor.time, 'monotonic', lambda: port.now), patch.object(
                 sensor.time, 'sleep', port.sleep):
-            return sensor.read_register(port, 1, 0x0101, timeout)
+            return sensor.read_register(port, 1, 0x0101, timeout, trace=trace)
 
     def test_fragmented_response_and_slow_baud_frame_gap(self):
         frame = bytes.fromhex('01 03 02 02 EF F8 A8')
@@ -149,6 +152,65 @@ class TestBenchTransactions(unittest.TestCase):
         port.write_count = 6
         with self.assertRaisesRegex(OSError, 'Incomplete request write'):
             self.read(port)
+
+    def test_trace_records_real_prefix_and_observed_response(self):
+        request = bytes.fromhex('01 03 01 01 00 01 D4 36')
+        frame = bytes.fromhex('01 03 02 02 EF F8 A8')
+        cases = (
+            ('valid', [(0.01, frame[:3]), (0.02, frame[3:])], 8, None, frame),
+            ('bad CRC', [(0.01, frame[:-1] + b'\x00')], 8, ValueError, frame[:-1] + b'\x00'),
+            ('overlong', [(0.01, frame + b'\xff' * 8)], 8, ValueError, frame + b'\xff'),
+            ('incomplete', [(0.01, frame[:5])], 8, TimeoutError, frame[:5]),
+            ('no response', [], 8, TimeoutError, b''),
+            ('short write', [], 6, OSError, None),
+        )
+        for label, arrivals, write_count, error, observed in cases:
+            with self.subTest(case=label):
+                port = BenchPort(arrivals)
+                port.write_count = write_count
+                records = []
+
+                if error is None:
+                    self.assertEqual(self.read(port, trace=records), 751)
+                else:
+                    with self.assertRaises(error):
+                        self.read(port, trace=records)
+                expected = [('TX accepted', request[:write_count])]
+                if observed is not None:
+                    expected.append(('RX observed', observed))
+                self.assertEqual(records, expected)
+
+
+class TestProbePresentation(unittest.TestCase):
+    def test_model_boundaries_and_temperature_quality(self):
+        for model, minimum, maximum in (('SEN0591', 20, 3000), ('SEN0592', 30, 5000)):
+            for mode in ('processed', 'realtime'):
+                with self.subTest(model=model, mode=mode):
+                    for valid in (minimum, maximum):
+                        self.assertEqual(sensor.format_measurement(model, mode, valid), f'{valid} mm')
+                    for invalid in (minimum - 1, maximum + 1, 0xFFFD, 0xFFFE, 0xFFFF):
+                        self.assertEqual(sensor.format_measurement(model, mode, invalid),
+                                         'out-of-profile distance')
+            for word, temperature in ((0, '0.0 °C'), (300, '30.0 °C'), (650, '65.0 °C'),
+                                      (299, 'unexpected temperature quantization'),
+                                      (651, 'ambiguous temperature'), (0xFFFF, 'ambiguous temperature')):
+                self.assertEqual(sensor.format_measurement(model, 'temperature', word), temperature)
+            self.assertEqual(sensor.format_measurement(model, 'echo', 0xFFFF), '65535 us')
+
+    def test_cli_trace_labels_and_host_elapsed(self):
+        frame = bytes.fromhex('01 03 02 02 EF F8 A8')
+        port = BenchPort([(0.01, frame)])
+        serial = MagicMock()
+        serial.Serial.return_value.__enter__.return_value = port
+        out = io.StringIO()
+        arguments = ['sen059x_probe.py', '--port', 'fake', '--model', 'SEN0592', '--trace']
+        with patch.object(sys, 'argv', arguments), patch.dict(sys.modules, {'serial': serial}), \
+                patch.object(sensor.time, 'monotonic', lambda: port.now), \
+                patch.object(sensor.time, 'sleep', port.sleep), redirect_stdout(out):
+            sensor.main()
+        self.assertIn('host TX accepted: 01 03 01 01 00 01 d4 36', out.getvalue())
+        self.assertIn('host RX observed: 01 03 02 02 ef f8 a8', out.getvalue())
+        self.assertIn('realtime: 751 mm, raw=751, host_elapsed=0.012s', out.getvalue())
 
 
 if __name__ == '__main__':

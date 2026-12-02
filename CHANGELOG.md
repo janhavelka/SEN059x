@@ -6,6 +6,9 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Added
 
+- Add a SEN0592 bench setup guide, a compatibility comparison for related sensors,
+  and optional host-side Modbus byte tracing in the direct read probe.
+
 - Operator walkthroughs cover a first console read, isolated commissioning and recovery after an uncertain write. A C++17 example uses caller-owned buffers and a passive measurement cache and builds from either package archive.
 
 - The package checker verifies PlatformIO and ESP-IDF archives and prepares an isolated C++17 desktop and ESP32-S3 consumer from their installed files.

@@ -59,7 +59,7 @@ python examples/python/sen059x_live.py --port COM7 --fixture bench-1 --model SEN
 Pro samostatnou sondu odpoj řadič desky od sběrnice a připoj senzor k USB–RS485 adaptéru. Z kořene repozitáře použij jeho vlastní port:
 
 ```sh
-python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --mode realtime
+python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --mode realtime --trace
 ```
 
 Následující příklady předpokládají aktuální adresář `examples/python`.
@@ -74,7 +74,9 @@ python sen059x_probe.py --port /dev/ttyUSB0 --model SEN0591 --address 1 --mode r
 
 Sonda posílá jednoslovné dotazy FC03 na adresy 1–247. Spusť ji jako jediného vlastníka nečinné sběrnice až po dokončení předchozího měření. Po připojení napájení vyčkej alespoň sekundu.
 
-Pro měření zadej v `--model` variantu podle označení zařízení. Oba modely používají pro čtení stejné adresy registrů. Režim `all` odebírá jednotlivé hodnoty postupně. U teploty sonda vypisuje původní slovo `raw` a jeho neznaménkový přepočet. Záporné teploty vyžadují ověření kódování na zařízení. [Měření teploty a chybějící echo](../../docs/reference/measurement-and-configuration.md#choosing-a-measurement)
+Pro měření zadej v `--model` variantu podle označení zařízení. Oba modely používají pro čtení stejné adresy registrů. Režim `all` odebírá jednotlivé hodnoty postupně. Sonda zachová původní slovo. Označí vzdálenost mimo rozsah zvoleného modelu a teplotu mimo doložené neznaménkové kódování nebo krok 0,5 °C. [Měření teploty a chybějící echo](../../docs/reference/measurement-and-configuration.md#choosing-a-measurement)
+
+Volba `--trace` vypíše bajty přijaté sériovým rozhraním počítače k odeslání a bajty přijaté z adaptéru. Pro změření okamžiku odvysílání, přepnutí směru a časování přímo na sběrnici použij analyzátor. [První měření se SEN0592](../../docs/reference/hardware.md#first-sen0592-bench-session)
 
 `--timeout` omezuje jeden dotaz včetně zápisu, měření, příjmu a mezery na konci rámce. Adaptér USB může doručit jednu odpověď v několika dávkách. Sonda proto počká na všech 7 bajtů odpovědi nebo 5 bajtů výjimky. Pak kontroluje přebytečné bajty po dobu 3,5 znaku 8N1 do 19200 Bd včetně, při vyšší rychlosti 1,75 ms. Skutečnou prodlevu mezi jednotlivými znaky na vodičích nelze z časů USB dávek spolehlivě určit. Chyba přenosu ukončí běh před dalším dotazem. [Časování Modbus RTU](../../docs/reference/protocol/Modbus_RTU_notes.md#wire-time-and-measurement-time)
 

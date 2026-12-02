@@ -35,6 +35,34 @@ DFRobot's product photos show four individually terminated leads on the SEN0591 
 
 On a non-isolated multidrop bus, provide a common reference, terminate the two physical ends of the trunk, and apply bias at one location if the network needs it. The sensor manuals leave internal termination and bias unspecified. Both Arduino examples use a DFR0259 shield and set the serial monitor to 115200 baud. [Modbus Serial Line V1.02, §§3.3.2 and 3.4](originals/modbus/Modbus_over_serial_line_V1_02.pdf#page=22) · [Shield switches and sample behavior](protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
+## First SEN0592 bench session
+
+1. Check the physical SKU marking and connect one sensor to one RS485 controller. A regulated 5 V bench supply is within both SKU ratings. Measure it across red and black at the sensor, connect white to A and yellow to B, and provide a common reference for a non-isolated link. Keep sensor supply voltage off the controller's UART pins. Wait at least one second after powering the sensor. [SEN0592 ratings and harness](https://wiki.dfrobot.com/sen0592/) · [ESP32-S3 wiring](../../examples/espidf_basic/README.md)
+2. Start a new sensor at address 1, 115200 baud, 8N1. Use the actual address and baud if it has been commissioned. Send one `0x03` read of register `0x0101`, which starts a measurement and returns a word in millimetres. At address 1 the request is `01 03 01 01 00 01 D4 36`. The published 751 mm reply is a reference example. Compare live readings with a measured target within the 30–5000 mm rating. [SEN0592 Modbus reference](https://wiki.dfrobot.com/sen0592/docs/19640)
+3. Use either the board console or the direct probe below for a given run. Record the SKU marking, fixture, measured supply, adapter, termination and echo behavior, serial settings, target geometry and reference distance, build identity and capture resolution. Wait for each result before starting the next read. [Measurement campaign](../prompts/28-bench-measurements.md)
+
+For an auto-direction USB–RS485 adapter, disconnect any board controller and
+substitute the adapter's port for `COM16`. The trace records the request bytes
+accepted by the host serial API, the response bytes seen by the host and the
+host elapsed time. Use an analyzer for on-wire bytes, actual drain, DE/RX
+handover and frame timing.
+
+```sh
+python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --baud 115200 --mode realtime --trace
+```
+
+At the board console, send `model SEN0592` and then `read realtime`. For the
+remaining measurements use `read processed`, `read temperature` and `read echo`.
+Read `address`, `baud`, `polarity`, `threshold`, `angle`, `uart-unit`, `noise`
+and `range` individually with `config read <key>` before any commissioning.
+The documented factory range is level 5. Record the actual word. A separate
+`readregs 0x0205 2` request checks a contiguous configuration-only pair. Record
+the returned words or actual error. [Factory settings and units](measurement-and-configuration.md#configuration-on-the-rs485-models) · [Operator commands](../operator-cli.md)
+
+Use the checked-in SEN0592 console replay to rehearse the first read without a
+serial port. It returns 751 mm from the scripted dispatcher response. Readback,
+commissioning and multidrop observations remain physical work. [Offline replay](../../README.md#first-sensor-read) · [Isolated commissioning](../prompts/29-bench-commissioning.md) · [Multidrop campaign](../prompts/30-bench-shared-bus.md)
+
 ## Mechanical dimensions and panel openings
 
 All dimensions below are in millimetres. The outline drawings describe the sensor. Use the separate panel drawing for the opening and its tolerances.

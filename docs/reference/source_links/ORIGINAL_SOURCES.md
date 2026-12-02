@@ -48,6 +48,20 @@ under either DFRobot SKU. This matters when interpreting the family tables.
 - **Beam settings.** DYP lists separate single- and dual-angle A21 RS485 order codes. Its interface sheet gives the level-4 dual angle as horizontal 65° and vertical 90°. Both DFRobot SEN0592 register tables give 65° and 80°. Use the DFRobot row for the retail SKU. [A21 model list](https://www.dypcn.com/high-precision-ultrasonic-sensor-dyp-a21-product/) · [A21 level settings](https://www.dypcn.com/uploads/A21-Output-Interfaces-231128.pdf#page=11) · [SEN0592 configuration](../measurement-and-configuration.md#beam-angle-and-power-supply-noise)
 - **Range timing.** At levels 1–4, the A21 interface supplement gives the same timing pairs as the SEN0591 level table. Its additional 5 m level gives 40–140 ms real-time and 320–750 ms processed. The A21 test distances span 0.5–5 m. DFRobot's SEN0592 pages give timing by measurement register and leave the per-level values open. [A21 timing conditions](https://www.dypcn.com/uploads/A21-Output-Interfaces-231128.pdf#page=10) · [A21 range-level table](https://www.dypcn.com/uploads/A21-Output-Interfaces-231128.pdf#page=12) · [DFRobot timing by edition](../measurement-and-configuration.md#response-times-and-range-levels)
 
+## Protocol compatibility
+
+The library has profiles for the two DFRobot RS485 SKUs. The four measurement
+reads use `0x03` at `0x0100`, `0x0101`, `0x0102` and `0x010A`. Select the
+model from the unit's marking or installation record. The same read can succeed
+on both SKUs and on other devices with the same register address.
+
+| Sensor | Documented overlap | Library disposition |
+| --- | --- | --- |
+| DFRobot SEN0592 | RS485, shared measurement and configuration addresses, 30–5000 mm and range levels 1–5. | Supported 5 m profile. [DFRobot protocol](https://wiki.dfrobot.com/sen0592/docs/19640) |
+| DFRobot SEN0591 | Same Modbus commands, 20–3000 mm and range levels 1–4. Its supply is limited to 12 V. | Supported 3 m alternative. Select its own profile. [DFRobot protocol](https://wiki.dfrobot.com/sen0591/docs/19645) · [Electrical limits](../hardware.md) |
+| DYP A21 and A22 RS485 variants | Published RTU interfaces include the four measurement addresses. A21 RS485 order codes are `DYP-A21AYY4W-V1.0` and `DYP-A21BYY4W-V1.0`. A22 lists `DYP-A22YY4W-V1.0` and publishes conflicting temperature types. | Candidates for validation. Confirm the order code, electrical interface, register semantics and firmware on the actual unit before using a typed profile or writes. [A21 ordering](https://www.dypcn.com/uploads/A21-Datasheet-231128.pdf#page=9) · [A21 interfaces](https://www.dypcn.com/uploads/A21-Output-Interfaces-231128.pdf) · [A22 ordering](https://www.dypcn.com/2cm-blind-zone-ip67-high-precision-ultrasonic-sensor-product/) · [A22 interfaces](https://www.dypcn.com/uploads/A22-Output-Interfaces1.pdf) |
+| DFRobot SEN0754 | Four measurement addresses and several settings overlap. The connector uses UART TX/RX. Temperature is signed. The protocol defines `0xFFFE` for interference and `0xFFFD` for no target. Register `0x0208` sets signal level 1–9 and `0x021F` takes millimetres. | Requires a separate profile and interface. [Pinout](https://wiki.dfrobot.com/sen0754/) · [DFRobot protocol](https://wiki.dfrobot.com/sen0754/docs/24696) |
+
 ## Modbus Organization specifications
 
 | Edition | Relevant material | Original |

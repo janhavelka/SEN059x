@@ -5,9 +5,9 @@ These instructions cover the repository. Claude Code imports this file through
 
 ## Project and evidence
 
-- Follow the current request in this staged project. The package foundation,
-  device references and stand-alone probes are usable now. The C++ sensor
-  codec is planned. Check the [README](README.md) for the current entry points.
+- Follow the current request in this staged project. The portable C++17 codec,
+  device references and stand-alone probes are implemented. The
+  [README](README.md) describes the current entry points and evidence limits.
   For implementation prompts use the [stage index](docs/prompts/README.md)
   and its [progress ledger](docs/prompts/PROGRESS.md). When executing a
   numbered stage, follow its [self-audit](docs/prompts/AUDIT.md) and rerun

@@ -27,7 +27,8 @@ resetting the board and allow one second for startup. Both example guides show
 wiring, pin overrides, flashing and monitoring from a source checkout.
 [Arduino console](https://github.com/janhavelka/SEN059x/tree/main/examples/01_basic_bringup_cli) ·
 [Native ESP-IDF console](https://github.com/janhavelka/SEN059x/tree/main/examples/espidf_basic) ·
-[Sensor wiring](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/hardware.md)
+[SEN0592 bench setup](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/hardware.md#first-sen0592-bench-session) ·
+[Related sensor compatibility](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/source_links/ORIGINAL_SOURCES.md#protocol-compatibility)
 
 At the board console, select the actual model and wait for the live operation
 to finish before querying the cache. Use `model SEN0592` for the 5 m unit.
@@ -36,7 +37,7 @@ For a commissioned unit, select its known address with `useaddr` and baud with
 `profile dfrobot-isolated` before `useaddr`. The console stays at 115200 baud.
 
 ```text
-model SEN0591
+model SEN0592
 read realtime
 latest realtime
 ```
@@ -54,7 +55,7 @@ records and needs no board or pySerial.
 ```sh
 python examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt
 python -m pip install pyserial
-python examples/python/sen059x_console.py --port COM7 --command "model SEN0591" --command "read realtime" --timeout 2 --json
+python examples/python/sen059x_console.py --port COM7 --command "model SEN0592" --command "read realtime" --timeout 2 --json
 ```
 
 For a **direct USB–RS485 adapter**, disconnect the board controller from the
@@ -62,7 +63,7 @@ sensor bus. Connect the adapter to the powered sensor and use the read-only
 probe on the adapter's port.
 
 ```sh
-python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --baud 115200 --mode realtime
+python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --baud 115200 --mode realtime --trace
 ```
 
 [Python tools and recovery lookup](https://github.com/janhavelka/SEN059x/tree/main/examples/python) ·

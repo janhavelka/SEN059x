@@ -14,6 +14,7 @@ REGISTERS = {
     'temperature': (0x0102, '0.1 °C'),
     'echo': (0x010A, 'us'),
 }
+DISTANCE_LIMITS = {'SEN0591': (20, 3000), 'SEN0592': (30, 5000)}
 
 
 def crc16_modbus(buf: bytes) -> int:
@@ -46,30 +47,35 @@ def read_response(port, address: int, timeout_seconds: float) -> int:
     return _read_until(port, address, time.monotonic() + timeout_seconds)
 
 
-def _read_until(port, address: int, deadline: float) -> int:
+def _read_until(port, address: int, deadline: float, *, trace=None) -> int:
     frame_gap = 0.00175 if port.baudrate > 19200 else 3.5 * 10 / port.baudrate
     response = bytearray()
     required = 7
     last_byte_time = 0.0
-    while True:
-        # Only request available bytes so a caller's serial read timeout cannot extend ours.
-        count = min(port.in_waiting, required + 1 - len(response))
-        chunk = port.read(count) if count else b''
-        now = time.monotonic()
-        if now >= deadline:
-            raise TimeoutError(f'Response deadline expired, received {response.hex(" ") or "no bytes"}')
-        if chunk:
+    try:
+        while True:
+            # Only request available bytes so a caller's serial read timeout cannot extend ours.
+            count = min(port.in_waiting, required + 1 - len(response))
+            chunk = port.read(count) if count else b''
+            now = time.monotonic()
             response.extend(chunk)
-            if len(response) >= 2:
-                if response[1] not in (0x03, 0x83):
-                    raise ValueError('Unexpected response header: ' + response.hex(' '))
-                required = 5 if response[1] == 0x83 else 7
-            if len(response) > required:
-                raise ValueError('Overlong response: ' + response.hex(' '))
-            last_byte_time = now
-        elif len(response) == required and now - last_byte_time >= frame_gap:
-            break
-        time.sleep(min(0.001, deadline - now))
+            if now >= deadline:
+                raise TimeoutError(
+                    f'Response deadline expired, received {response.hex(" ") or "no bytes"}')
+            if chunk:
+                if len(response) >= 2:
+                    if response[1] not in (0x03, 0x83):
+                        raise ValueError('Unexpected response header: ' + response.hex(' '))
+                    required = 5 if response[1] == 0x83 else 7
+                if len(response) > required:
+                    raise ValueError('Overlong response: ' + response.hex(' '))
+                last_byte_time = now
+            elif len(response) == required and now - last_byte_time >= frame_gap:
+                break
+            time.sleep(min(0.001, deadline - now))
+    finally:
+        if trace is not None:
+            trace.append(('RX observed', bytes(response)))
 
     if crc16_modbus(response[:-2]) != (response[-2] | response[-1] << 8):
         raise ValueError('Bad CRC: ' + response.hex(' '))
@@ -82,15 +88,34 @@ def _read_until(port, address: int, deadline: float) -> int:
     return response[3] << 8 | response[4]
 
 
-def read_register(port, address: int, register: int, timeout_seconds: float) -> int:
+def read_register(port, address: int, register: int, timeout_seconds: float, *, trace=None) -> int:
+    """Read one register, optionally appending labeled host byte records to trace."""
     request = make_read(address, register)
     if port.in_waiting:
         raise ValueError('Unexpected data on the bench bus before request')
     deadline = time.monotonic() + timeout_seconds
-    if port.write(request) != len(request):
+    accepted = port.write(request)
+    if trace is not None and type(accepted) is int and 0 <= accepted <= len(request):
+        trace.append(('TX accepted', request[:accepted]))
+    if accepted != len(request):
         raise OSError('Incomplete request write')
     # The auto-direction adapter handles TX turnaround while we wait for RX.
-    return _read_until(port, address, deadline)
+    return _read_until(port, address, deadline, trace=trace)
+
+
+def format_measurement(model: str, mode: str, raw: int) -> str:
+    """Describe a word using the selected SKU's documented interpretation."""
+    if mode in ('processed', 'realtime'):
+        minimum, maximum = DISTANCE_LIMITS[model]
+        if not minimum <= raw <= maximum:
+            return 'out-of-profile distance'
+    elif mode == 'temperature':
+        if raw > 650:
+            return 'ambiguous temperature'
+        if raw % 5:
+            return 'unexpected temperature quantization'
+        return f'{raw / 10:.1f} °C'
+    return f'{raw} {REGISTERS[mode][1]}'
 
 
 def self_test() -> None:
@@ -121,7 +146,8 @@ def main():
     parser.add_argument('--address', type=int, default=1)
     parser.add_argument('--mode', choices=tuple(REGISTERS) + ('all',), default='realtime')
     parser.add_argument('--timeout', type=float, default=1.2, help='Whole measurement timeout, seconds')
-    parser.add_argument('--model', choices=('SEN0591', 'SEN0592'))
+    parser.add_argument('--model', choices=tuple(DISTANCE_LIMITS))
+    parser.add_argument('--trace', action='store_true', help='Show host-observed TX and RX bytes')
     args = parser.parse_args()
     if args.self_test:
         self_test()
@@ -143,14 +169,17 @@ def main():
     with serial.Serial(args.port, baudrate=args.baud, bytesize=8, parity='N', stopbits=1,
                        timeout=0, write_timeout=min(0.5, args.timeout)) as port:
         for mode in modes:
-            reg, unit = REGISTERS[mode]
+            reg, _ = REGISTERS[mode]
+            trace = [] if args.trace else None
             started = time.monotonic()
-            raw = read_register(port, args.address, reg, args.timeout)
-            if mode == 'temperature':
-                reading = f'{raw / 10:.1f} °C (unsigned scaling)'
-            else:
-                reading = f'{raw} {unit}'
-            print(f'{mode}: {reading}, raw={raw}, elapsed={time.monotonic() - started:.3f}s')
+            try:
+                raw = read_register(port, args.address, reg, args.timeout, trace=trace)
+            finally:
+                elapsed = time.monotonic() - started
+                for label, data in trace or ():
+                    print(f'host {label}: {data.hex(" ") or "(no bytes)"}')
+            reading = format_measurement(args.model, mode, raw)
+            print(f'{mode}: {reading}, raw={raw}, host_elapsed={elapsed:.3f}s')
 
 
 if __name__ == '__main__':
