@@ -20,7 +20,8 @@ Select the SKU from its part marking or installation record. Use a transceiver w
 defined idle level at the MCU RX input while /RE disables RO. For another board, set
 `SEN059X_RX_GPIO`, `SEN059X_TX_GPIO` and `SEN059X_DE_GPIO` to three available GPIOs.
 The build rejects overlaps with the console (UART0 RX44/TX43 on this board, or GPIO19/20
-for USB CDC). The defaults and exact framework packages are in the [primary profile](../arduino-primary.ini).
+for USB CDC). For a checkout build, replace the three GPIO values under `build_flags` in
+[arduino-primary.ini](../arduino-primary.ini). Both console environments use these defaults.
 
 Power the sensor before starting or resetting the ESP32-S3. For an independent sensor
 supply, confirm power at the sensor, then reset the controller to start a fresh one-second
@@ -51,10 +52,11 @@ pio pkg list --project-dir examples/01_basic_bringup_cli -e sen059x-cli-fieldcor
 ```
 
 Connect the ESP32-S3's USB-to-UART port and run `pio device list` to identify its serial
-port. Substitute that port for `COM7` below. Upload the selected environment using
-the same build command with `-t upload --upload-port COM7`, then open the monitor.
+port. Substitute that port for `COM7` below. For the FieldCore profile use
+`-e sen059x-cli-fieldcore-esp32s3` on the upload command.
 
 ```sh
+pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-esp32s3 -t upload --upload-port COM7
 pio device monitor --baud 115200 --port COM7
 ```
 
@@ -62,13 +64,15 @@ If the firmware was built with USB CDC on boot, use the board's native USB conne
 and its CDC port instead. Exit the monitor with Ctrl+C before another upload.
 `ver` displays the compiled framework version, target and board. A machine client
 can use `@1 session bench_A` to get the same identity and the current endpoint.
+[Grouped operator commands](../../docs/operator-cli.md) · [Host runner](../python/README.md)
 
 ## Measurements and settings
 
 Select the model from the device marking. The commands below start at the factory
 endpoint. For a previously commissioned unit, select its actual address with
 `useaddr` and configure the host UART with `host baud` before issuing a read.
-The monitor speed stays at 115200 whatever the sensor rate.
+For addresses 248–254, isolate the unit and select `profile dfrobot-isolated`
+before `useaddr`. The monitor speed stays at 115200 whatever the sensor rate.
 
 ```text
 model SEN0591
@@ -135,6 +139,7 @@ value. A complete send with a lost acknowledgement can leave the effect uncertai
 the previous value historical. Wait for bus settlement, using the recovery procedure
 below when needed. Then use `config read <key>` at the intended addressed endpoint
 before deciding whether to reissue the write.
+[Uncertain write and recovery](../../docs/operator-cli.md#recover-after-an-uncertain-write)
 
 For an extended address on an isolated device, start at whichever address the unit
 currently uses. This sequence moves it to 248 and restores address 1 before returning

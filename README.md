@@ -1,59 +1,213 @@
 # SEN059x
 
-SEN059x is a C++ library in development for DFRobot’s SEN0591 and SEN0592
-RS485 ultrasonic distance sensors. This checkout provides two read-only bench
-examples, Modbus RTU test vectors and the original device documentation.
-Version `0.0.0-dev.0` identifies the development package. Include
-`<SEN059x/SEN059x.h>` for typed measurements, settings, response-time estimates,
-raw FC03 reads and addressed FC06 reply validation, or `<SEN059x/Version.h>` for
-version information.
-Use the repository checkout for the examples, tests and device references.
-[Source repository](https://github.com/janhavelka/SEN059x) · [Changelog](CHANGELOG.md)
+SEN059x is a portable C++17 library for the DFRobot SEN0591 and SEN0592
+RS485 ultrasonic distance sensors. It builds and validates Modbus RTU frames,
+decodes four measurements and eight settings, and keeps per-device observations.
+The Arduino and native ESP-IDF examples add a bus owner and an interactive
+console for bring-up and commissioning.
 
-## Devices and protocol
+[Read a sensor](#first-sensor-read) · [Install the library](#install-the-library) ·
+[Integrate with your firmware](#c17-example) · [Changelog](CHANGELOG.md)
 
-| DFRobot model | Rated measurement range | Supply | Factory serial settings |
+## First sensor read
+
+Identify the SKU from its marking or installation record before applying power.
+Both models use the same measurement registers and factory serial settings.
+
+| Model | Rated distance | Sensor supply | Factory endpoint |
 | --- | --- | --- | --- |
 | SEN0591 | 20–3000 mm | 3.3–12 V | Address 1, 115200 baud, 8N1 |
 | SEN0592 | 30–5000 mm | 3.3–24 V | Address 1, 115200 baud, 8N1 |
 
-Reading one holding register at `0x0101` with Modbus function 03 starts a
-real-time distance measurement and returns millimetres. Function 06 writes
-configuration registers. Range levels, beam angles and switch thresholds
-depend on the model. [Register map](docs/reference/protocol/registers.csv) · [Measurement and configuration](docs/reference/measurement-and-configuration.md) · [Example frames](docs/reference/protocol/modbus_vectors.csv)
+Connect red to sensor VCC, black to GND, white to RS485 A and yellow to B on
+the transceiver. Use a 3.3 V logic transceiver with the ESP32-S3. Its UART2
+defaults are RX16, TX17 and GPIO4 for tied DE and active-low /RE. The monitor
+uses the board's USB-to-UART bridge at 115200 baud. Power the sensor before
+resetting the board and allow one second for startup. Both example guides show
+wiring, pin overrides, flashing and monitoring from a source checkout.
+[Arduino console](https://github.com/janhavelka/SEN059x/tree/main/examples/01_basic_bringup_cli) ·
+[Native ESP-IDF console](https://github.com/janhavelka/SEN059x/tree/main/examples/espidf_basic) ·
+[Sensor wiring](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/hardware.md)
 
-## Read a sensor
+At the board console, select the actual model and wait for the live operation
+to finish before querying the cache. Use `model SEN0592` for the 5 m unit.
+For a commissioned unit, select its known address with `useaddr` and baud with
+`host baud` before reading. For addresses 248–254, isolate the unit and select
+`profile dfrobot-isolated` before `useaddr`. The console stays at 115200 baud.
 
-Power one sensor within its rated supply range. Red is VCC, black is GND,
-white is RS485 A and yellow is RS485 B. Connect A and B to a USB–RS485
-adapter and allow one second after power-up. From the repository root, use
-the sensor’s actual model, address, baud rate and adapter port. [Hardware and installation](docs/reference/hardware.md)
+```text
+model SEN0591
+read realtime
+latest realtime
+```
+
+`read realtime` sends FC03 to register `0x0101`, starts ranging and reports
+millimetres. `latest realtime` reads the cached observation with zero bus
+traffic. Use `help` for the grouped command list.
+[Operator reference and dispatcher transcript](https://github.com/janhavelka/SEN059x/blob/main/docs/operator-cli.md)
+
+From the checkout, a host script can run the same read over the **board console
+port**. Substitute the board's port for `COM7`. The offline replay uses captured
+dispatcher records and needs no board or pySerial.
 
 ```sh
+python examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt
 python -m pip install pyserial
+python examples/python/sen059x_console.py --port COM7 --command "model SEN0591" --command "read realtime" --timeout 2 --json
+```
+
+For a **direct USB–RS485 adapter**, use the separate read-only probe and the
+adapter's port. This wiring connects directly to the powered sensor.
+
+```sh
 python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --baud 115200 --mode realtime
 ```
 
-The probe prints the register value and elapsed time. `--mode all` reads
-processed distance, real-time distance, temperature and echo time in sequence.
-`--model` labels the output. The model comes from the part marking or the
-installation record. [Python probe](examples/python/README.md)
+[Python tools and recovery lookup](https://github.com/janhavelka/SEN059x/tree/main/examples/python) ·
+[Read-only ESP32-S3 probe](https://github.com/janhavelka/SEN059x/tree/main/examples/platformio-esp32)
 
-The ESP32-S3 Arduino example polls `0x0101` through a half-duplex RS485
-transceiver. Set the RX, TX and DE/RE pins for the board before running it on
-hardware. [ESP32-S3 wiring and build](examples/platformio-esp32/README.md)
+## Commissioning on an isolated bench
 
-For interactive bring-up, the ESP32-S3 console accepts human commands and
-machine requests over `Serial`. Select the SKU from its marking before a live
-read. The console uses `Serial2` for the RS485 bus. [Bring-up console and wiring](examples/01_basic_bringup_cli/README.md)
+Read and record the original setting. Preview the change and check the SKU,
+register, word and endpoint. The preview transfers zero bytes. If the setting
+needs to change and exactly one device is physically isolated, grant one
+write and confirm. Wait for each live result before continuing.
+
+```text
+config read threshold
+config set threshold 750
+maintenance on isolated
+config set threshold 750 confirm
+settings
+```
+
+The addressed operation uses FC06 and a separate FC03 at the intended
+endpoint. If the ACK is lost, inspect `result`, `settings` and `status`.
+The previous word may be historical and the setting unconfirmed. An address or
+baud change may also leave the endpoint unconfirmed. Follow the recovery and
+addressed readback steps before deciding whether another write is needed.
+[Uncertain write and recovery](https://github.com/janhavelka/SEN059x/blob/main/docs/operator-cli.md#recover-after-an-uncertain-write)
+
+Both examples expose all four measurements and all eight settings. The
+`standard` profile uses unicast addresses 1–247. Use `dfrobot-isolated` with
+one dedicated sensor for extended unicast through 254 or an explicit vendor
+send to 255. A vendor send completes with `verified=false` and needs a later
+addressed read. Switch polarity and threshold describe switch mode, and
+`uart-unit` applies to automatic or controlled UART output. Modbus measurement
+units stay fixed. For both SKUs, physical output effects, ACK baud, multi-word
+responses and their coherence, missing-echo and subzero encoding, and power-cycle
+persistence remain open. The project ledger records the evidence for each SKU.
+[Register map and source tables](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/measurement-and-configuration.md) ·
+[Per-SKU evidence](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/PROGRESS.md#30a--bench-evidence-disposition-phase-d)
+
+## Install the library
+
+The current development version is `0.0.0-dev.0`. From a source checkout,
+produce the PlatformIO archive with `pio pkg pack . --output sen059x.tar.gz`.
+From the root of a PlatformIO consumer project, install it with
+`pio pkg install --library /absolute/path/to/sen059x.tar.gz`.
+
+For native ESP-IDF 5.5.5, pack with
+`compote component pack --name sen059x --project-dir . --dest-dir .pio/idf-pack`.
+Extract the emitted archive into the application's `components/sen059x`
+directory and declare `REQUIRES sen059x` on the consuming component.
+The package guide shows how to verify both archives, prepare a separate
+installation from each and build the desktop and ESP32-S3 consumers.
+[Both package checks](https://github.com/janhavelka/SEN059x/blob/main/docs/IDF_PORT.md#build-the-package-consumers)
+
+Include `<SEN059x/SEN059x.h>` for the codec, measurements, settings, cache,
+health and diagnostics. Include `<SEN059x/Version.h>` for `SEN059x::VERSION`
+and its numeric fields. The console's `ver` reports library and firmware
+identity separately, along with framework, board, target and schema. An archive
+without Git metadata can report an unknown library revision.
+
+The tested console profiles are PlatformIO Core 6.2.0 with official espressif32
+8.0.0 and Arduino 3.3.12, Core 6.1.19 with pioarduino 55.03.311 and Arduino
+3.3.11, and native ESP-IDF 5.5.5. The two Arduino profiles also use ESP-IDF
+5.5.5. The portable API needs only a C++17 compiler and standard library.
+[Build profiles and evidence](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/VERSIONS.md)
+
+## C++17 example
+
+This desktop program uses the published real-time reply for a SEN0591 binding
+at address 1. In firmware, the line owner sends the generated bytes and
+supplies the qualified reply, actual received length and completion time for
+that same exchange. On timeout, cancellation or transport failure, retire the
+token with `cache.discard(request)` and settle the bus before sending again.
+
+```cpp
+#include <SEN059x/SEN059x.h>
+
+#include <cstdint>
+#include <iostream>
+
+int main() {
+  using namespace SEN059x;
+  constexpr auto kind = MeasurementKind::RealTimeDistance;
+
+  MeasurementCache cache;
+  const auto binding = cache.bind(DeviceModel::SEN0591, 1, AddressPolicy::StandardUnicast);
+  if (!binding) {
+    std::cerr << errToString(binding.code) << " detail " << binding.detail << '\n';
+    return 1;
+  }
+
+  std::uint8_t tx[8]{};
+  SampleRequest request;
+  const auto txLength = cache.buildRead(kind, tx, sizeof tx, request);
+  if (txLength == 0) {
+    std::cerr << "Could not build the read\n";
+    return 1;
+  }
+
+  // This fixture stands in for the owner's TX/RX exchange.
+  const std::uint8_t rx[]{0x01, 0x03, 0x02, 0x02, 0xEF, 0xF8, 0xA8};
+  ReadResponseError error{};
+  const auto status = cache.complete(request, rx, sizeof rx, 100, true, error);
+  if (!status) {
+    std::cerr << errToString(status.code) << " detail " << status.detail
+              << " read error " << static_cast<int>(error) << '\n';
+    return 1;
+  }
+
+  const auto sample = cache.snapshot(kind, 125, 25);
+  if (sample.usable.freshness != Freshness::Fresh || !sample.usable.ageMs ||
+      !sample.usable.measurement.value) {
+    return 1;
+  }
+  std::cout << *sample.usable.measurement.value << " mm, raw "
+            << sample.raw.measurement.rawWord << ", age " << *sample.usable.ageMs << " ms\n";
+}
+```
+
+Verify either archive and run the [package checker's `--prepare-idf` step](https://github.com/janhavelka/SEN059x/blob/main/docs/IDF_PORT.md#build-the-package-consumers).
+It installs the package under `components/sen059x` even for the desktop build.
+Save the snippet as `readme.cpp` in that consumer directory and compile it there.
+
+```sh
+c++ -std=c++17 -I components/sen059x/include readme.cpp components/sen059x/src/*.cpp -o readme
+./readme
+```
+
+The fixture prints `751 mm, raw 751, age 25 ms`. A successful frame decode
+can carry a raw word without a usable engineering value. A passive snapshot
+keeps the most recent raw and most recent usable observations separately.
+A failed exchange preserves both. Age uses the owner's monotonic completion
+clock. When the time is unknown, the usable observation has no age. At 25 ms
+with a 25 ms limit the sample is fresh. It becomes stale after that limit.
+Inspect `Status::detail` for the full exception byte on a validated exception
+and `ReadResponseError` for the specific FC03 diagnostic.
+[Measurement cache declarations](include/SEN059x/MeasurementCache.h) ·
+[Published reply](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/protocol/modbus_vectors.csv)
 
 ## Shared RS485 bus
+
 
 Use a distinct unicast address per sensor and one outstanding request per
 bus. A one-word FC03 response carries the address, function and data, but
 omits the register number. The bus owner associates each reply with its
 request and handles late replies after a timeout. Allow for the selected
-measurement’s response time as well as transmission. [RTU timing](docs/reference/protocol/Modbus_RTU_notes.md#wire-time-and-measurement-time)
+measurement’s response time as well as transmission. [RTU timing](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/protocol/Modbus_RTU_notes.md#wire-time-and-measurement-time)
 
 The portable core builds FC03 requests and validates replies using caller-owned
 buffers. It returns raw register words and preserves validated Modbus exception
@@ -67,7 +221,7 @@ For per-device history, give each binding its own `MeasurementCache`. Call
 `buildRead` until the owner can call `complete` with the reply or `discard` on
 timeout. Use `snapshot(kind, nowMs, maxAgeMs)` to inspect the latest raw word
 and last usable value without bus traffic. Each keeps its own completion time.
-A known age equal to the limit is fresh. A successful rebind clears all four
+A usable observation with a known age equal to the limit is fresh. A successful rebind clears all four
 register histories and retires the previous request.
 
 Give each binding a `DeviceHealth` and call `beginAttempt` for each addressed
@@ -112,100 +266,47 @@ current values. [Commissioning API](include/SEN059x/Configuration.h)
 An addressed FC06 reply must echo the requested register and value. Local
 transmit echo can pass the same byte checks. The bus owner qualifies the origin
 of the reply, and a separate addressed readback can establish the setting.
-FieldCore-node owns the UART, DE/RE timing, scheduling and retries in the intended
-integration. [FieldCore-node architecture notes](docs/ARCHITECTURE.md)
-
-The implementation promptset takes the library from the current scaffold
-through the portable codec, shared-bus consumer, Arduino and native ESP-IDF
-consoles, package checks and qualification of each SKU. Both full examples
-must expose all four measurements and read/write access to all eight settings.
-The sequence interleaves 32 original stages with 11 standalone audit
-checkpoints. Each checkpoint names the original prompts to reread and the
-implementation evidence to verify. Its handoff records confirmed findings,
-fixes and final verification results.
-[Start the first prompt](docs/prompts/START_HERE.md) · [Operation cases](docs/prompts/OPERATIONS.csv) · [Build profiles and versions](docs/prompts/VERSIONS.md) · [Implementation progress](docs/prompts/PROGRESS.md)
+The portable library owns frame validation and typed observations. The line
+owner supplies UART, DE/RE timing, frame boundaries, deadlines and one
+outstanding exchange per bus. The enclosing firmware selects bindings,
+measurement schedules, retry and recovery policy, and health and telemetry
+rules. The source-pinned FieldCore-node fixtures exercise main's
+fixed-length completion and rodtester's qualified RTU completion. They use
+scripted wire evidence. Product firmware linkage, physical frame closure
+and FC06 origin remain open for both SKUs.
+[FieldCore integration example and fixture limits](https://github.com/janhavelka/SEN059x/blob/main/docs/fieldcore_handoff.md) ·
+[RS485 ownership](https://github.com/janhavelka/SEN059x/blob/main/docs/ARCHITECTURE.md)
 
 ## Build and verify
 
-Run the offline reference checks from the repository root with Python.
+Run the offline checks and generate the C++ reference from the checkout.
 
 ```sh
 python -m unittest discover -s test -v
 python examples/python/sen059x_probe.py --self-test
 python scripts/fetch_originals.py --verify
 python scripts/generate_version.py check
+doxygen Doxyfile
 ```
 
-Build the ESP32-S3 probe with PlatformIO Core 6.2.0 using
-`pio run -e esp32-s3-devkitc-1`. On Windows, check `.\scripts\pio.cmd --version`
-and use a separate 6.2.0 installation if the managed version differs.
-The package check uses PlatformIO and PyYAML. On Windows, install `PyYAML==6.0.3` in the Python
-environment that runs the check. For a fresh Linux CI environment, install
-the [pinned tools](requirements-ci.txt) with `python -m pip install -r requirements-ci.txt`.
-
-```sh
-python scripts/check_package.py
-```
-
-The ESP-IDF package check builds an independent ESP32-S3 application against
-the installed portable API. See the [ESP-IDF build instructions](docs/IDF_PORT.md).
-The [desktop build commands](docs/prompts/VERIFICATION.md#native-c-and-consumer-fixtures)
-run the C++17 tests with CMake and CTest. The same build produces
-`human_terminal` (`human_terminal.exe` on Windows). Run it from the native
-build output directory and type `?` for help. The desktop terminal simulates
-one sensor starting at address 1 and 115200 baud. Its configuration lasts
-for the life of the process.
-Select `model SEN0591` or `model SEN0592`, then try `read realtime`,
-`config read baud` or `readregs 0x0100 3`. A different address lets you
-exercise a timeout. During a finite `watch temperature 5 1000`, use
-`job status`, `latest temperature` or `stop`. Use `result` to see the
-retained outcome. Run `test_human_live --transcript` from the same build
-directory to replay both models, including exception and cancellation cases.
-
-For machine input, start with `@1 session bench_A`, then send `@2 job status`.
-Each response begins with `SEN059X ` and ends with LF. Live requests return an
-admission and a terminal record under the original request ID.
-[Operator reference](docs/operator-cli.md) · [Schema and request grammar](docs/prompts/CLI_CONTRACT.md#machine-channel-for-the-host-runner)
-
-For a desktop commissioning example, enter the following commands in order.
-Wait for each accepted operation to finish. The preview shows the register
-word and endpoints. The first read establishes the addressed endpoint, and
-the confirmed write uses one FC06 followed by a same-register FC03.
-
-```text
-model SEN0591
-config read threshold
-config set threshold 750
-maintenance on isolated
-config set threshold 750 confirm
-settings
-```
-
-To try the vendor form in the simulator, select `profile dfrobot-isolated`,
-then run `config read threshold` to establish the new binding. Run
-`maintenance on isolated` and `broadcast set threshold 800 confirm`.
-The terminal reports one transfer and `verified=false`. Record its operation
-ID, run `config read threshold`, then replay `result <id>` to inspect the
-original send. For address or baud changes, the preview shows where to
-direct that later read. `help config set <key>` lists units and model limits.
-`test_human_commissioning --transcript` replays all eight settings and the
-failure cases on both simulated models. Physical output effects, the baud
-used for a baud-change ACK and power-cycle persistence require bench evidence.
-
-To render the C++ code reference locally, run `doxygen Doxyfile` and
-open `docs/doxygen/html/index.html`.
+Open `docs/doxygen/html/index.html`. Use the pinned test dependencies and
+the isolated build commands for desktop, Arduino and native ESP-IDF.
+The C++ reference comes from the same public declarations shipped in
+the two archives.
+[Tool dependencies](https://github.com/janhavelka/SEN059x/blob/main/requirements-ci.txt) ·
+[Verification commands](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/VERIFICATION.md)
 
 ## References and contributing
 
 The reference guide indexes the original DFRobot pages, mounting drawings,
 Modbus specifications and unresolved hardware questions. Each bundled original
 has a SHA-256 checksum. The source survey also covers
-distributor listings and community code. [Engineering reference](docs/reference/README.md) · [Český průvodce](docs/reference/SEN059x_reference.md) · [Source inventory](docs/reference/source_links/ORIGINAL_SOURCES.md) · [Registry survey](docs/reference/source_links/registry-survey.md)
+distributor listings and community code. [Engineering reference](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/README.md) · [Český průvodce](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/SEN059x_reference.md) · [Source inventory](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/source_links/ORIGINAL_SOURCES.md) · [Registry survey](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/source_links/registry-survey.md)
 
-See [Open questions](docs/open-questions.md) for bench scope, commissioning,
+See [Open questions](https://github.com/janhavelka/SEN059x/blob/main/docs/open-questions.md) for bench scope, commissioning,
 measurement scheduling and device behavior still waiting for evidence.
 
 Copyright © 2026 THYMOS Solution s.r.o., Jan Havelka. Repository-authored
 material uses the MIT license. Vendor documents and
 third-party libraries retain their respective copyrights and terms.
-[License](LICENSE) · [Contributing](CONTRIBUTING.md) · [Agent instructions](AGENTS.md) · [Security reports](SECURITY.md)
+Jan Havelka maintains the package. [License](LICENSE) · [Contributing](https://github.com/janhavelka/SEN059x/blob/main/CONTRIBUTING.md) · [Agent instructions](https://github.com/janhavelka/SEN059x/blob/main/AGENTS.md) · [Security reports](https://github.com/janhavelka/SEN059x/blob/main/SECURITY.md)

@@ -35,7 +35,7 @@ idf.py -C examples/espidf_basic -B build-cli-alt -D IDF_TARGET=esp32s3 -D SEN059
 ```
 
 The full console uses the checkout's component. The installed-package consumer
-has its own project and build directory. [Package consumer instructions](../../docs/IDF_PORT.md#build-the-package-consumer)
+has its own project and build directory. [Package consumer instructions](../../docs/IDF_PORT.md#build-the-package-consumers)
 
 ## Read a known unit
 
@@ -65,9 +65,12 @@ On an isolated single-sensor link, begin with `config read threshold` to
 record the current value. Enter `config set threshold 750` to preview without
 transmitting, then `maintenance on isolated` and `config set threshold 750 confirm`.
 The addressed write uses FC06 and a separate FC03 at the intended endpoint.
-`settings` shows the observed word and its trust state. A rejected or lost
-readback leaves an earlier value historical. Inspect the terminal result and
-verify the current setting before attempting another write.
+`settings` shows the observed word and its trust state. A lost or invalid
+readback can leave an earlier value historical. A valid readback with a
+different word reports `CONFIG_MISMATCH` and records the observed word.
+Inspect the terminal result and verify the current setting before attempting
+another write.
+[Uncertain write and recovery](../../docs/operator-cli.md#recover-after-an-uncertain-write)
 
 The same sequence applies to each key below. Read with `config read <key>`,
 preview with `config set <key> <value>`, and request a fresh grant for each
@@ -126,3 +129,4 @@ Issue `config read threshold` and compare the addressed FC03 observation to
 keys support this form. After a vendor address or baud send, use `useaddr` or
 `host baud` to select the intended endpoint before reading that key. Restore
 the recorded settings as needed and verify each by addressed readback.
+[Grouped operator commands](../../docs/operator-cli.md) · [Host runner](../python/README.md)

@@ -2,13 +2,17 @@
 
 The root component exports the portable C++17 API under
 `<SEN059x/SEN059x.h>` and `SEN059x::VERSION` under `<SEN059x/Version.h>`.
-It links the addressed FC03 codec, request context and diagnostics. FieldCore-node owns
-UART, GPIO and timing on a shared RS485 bus.
-[Component registration](../CMakeLists.txt) · [RS485 architecture](ARCHITECTURE.md)
+It links the FC03/FC06 codec, typed settings and measurements, per-binding
+cache and commissioning evidence, health and counters. The application owns
+the UART, direction GPIO, frame boundaries and monotonic clock. For an installed
+component under `components/sen059x`, declare `REQUIRES sen059x` in the consumer's
+`idf_component_register` call.
+[C++17 integration example](../README.md#c17-example) · [Pinned FieldCore fixtures](fieldcore_handoff.md)
 
 ## Native ESP32-S3 console
 
-Build the [native application](../examples/espidf_basic/) with ESP-IDF 5.5.5.
+Build the native console with ESP-IDF 5.5.5. The [example guide](../examples/espidf_basic/README.md)
+has the wiring, flash and monitor commands.
 Its serial monitor uses the DevKitC-1 UART0 bridge (TX43/RX44) at 115200.
 The application reserves that UART for the shared human and machine console.
 UART2 connects to the sensor through a 3.3 V logic transceiver with DE and
