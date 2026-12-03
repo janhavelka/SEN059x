@@ -46,7 +46,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 30A | `bench-audit` | Partial |
 | 31 | `operator-docs` | Complete |
 | 32 | `delivery-review` | Complete |
-| 32A | `delivery-audit` | In progress |
+| 32A | `delivery-audit` | Complete |
 
 ## Stage evidence
 
@@ -3438,3 +3438,20 @@ Six fresh reviewers checked the published phase-b evidence at `669d710ece680a046
 | Package and CI provenance | The baseline archive IDs and installer hashes above matched the GitHub inventory and job logs at `c918072`. At `669d710`, the PlatformIO archive ID was `15704283246` and the component-manager ID was `15704592078`. Both ESP-IDF 5.5.5 installers verified 30 entries and passed their desktop callers. The inspector matched 12 compiled sources and the linked request, reply and health symbols for each. All 11 jobs passed, with 35 Release CTests and 1,758 host cases in 543 transcripts. [CI run](https://github.com/janhavelka/SEN059x/actions/runs/47076441424) · [Artifact inspection and tarball hashes](https://github.com/janhavelka/SEN059x/actions/runs/47076441424/job/144150852498) |
 
 Local evidence is under `C:/esp/build/sen059x-loop/32Ac-103703`, including the two fresh installs, both sets of extended-address traces, lost-ACK logs and generated Doxygen 1.13.2 reference. Python discovery passed all 85 tests. The probe self-test, all 30 snapshot hashes, promptset and version checks passed. Rows 28–30 remain Blocked and 30A Partial. Phase d owns wrapper acceptance and CI for the published phase-c revision.
+
+### 32A — Final delivery acceptance, phase d
+
+**Complete at `6fede2b3b3d2bdce43940ac2b967d880590f10f0`.** The published diff from `669d710` contains only the phase-c review. The wrapper verified this commit on `main` and `origin/main`. Clean-source receipt `local-checks/20261203-110404-acceptance-60600/receipt.json` passed whitespace, Release Ninja configure/build and all 35 CTests. Six fresh acceptance reviewers checked the installed caller, console walkthrough, shared-bus recovery, operation and fault coverage, manufacturer evidence and package provenance. No further correction was required. [Original ranges and findings](#32a--independent-delivery-review-phase-c)
+
+The [documented C++17 caller](../../README.md#c17-example) compiled from each freshly installed README against its archive’s 12 sources. Both printed `751 mm, raw 751, age 25 ms`. The console smoke replay returned 751 mm in 10 simulated ms. The copied console commands previewed a threshold change with zero transfers and verified 750 mm by separate FC03 readback. All 240 addressed replays and 12 lost-ACK sessions passed. Each lost ACK left the original setting untrusted until an addressed read restored trust. Across both SKUs and three host profiles, an exception after a verified polarity write at address 251 preserved 843 mm, and an exception after a UART-unit write at 254 preserved 731 mm. [Console commands and recovery](../operator-cli.md) · [Operation cases](OPERATIONS.csv)
+
+`python -B scripts/check_promptset.py` and `python -B -m unittest discover -s test -v` passed (85 tests). The probe self-test, all 30 snapshot hashes, version check, five FieldCore fixtures and timing fixture passed. Doxygen 1.13.2 rendered the public reference. Local callers, transcripts, lost-ACK logs and generated HTML are under `C:/esp/build/sen059x-loop/32Ad-110403`.
+
+All 11 CI jobs passed on the accepted SHA. The primary probes and console built with PlatformIO Core 6.2.0 and Arduino 3.3.12. The FieldCore-compatible console built with Core 6.1.19 and Arduino 3.3.11. The native console and both installed consumers linked for ESP32-S3 with ESP-IDF 5.5.5. Each installer verified 30 entries and passed its desktop caller. The inspector matched the two tarballs to the linked request, reply and health symbols, and verified 1,758 host cases in 543 transcripts. [CI run](https://github.com/janhavelka/SEN059x/actions/runs/47082314411) · [Artifact inspection](https://github.com/janhavelka/SEN059x/actions/runs/47082314411/job/144171201967)
+
+| CI archive | Upload artifact ID | Installed tarball SHA-256 |
+| --- | --- | --- |
+| PlatformIO | `15707870026` | `3b1e6b648f22ff5ab476e915c4436caa360ea062d1469ce41aa1221fd031850e` [Installer](https://github.com/janhavelka/SEN059x/actions/runs/47082314411/job/144169319063) |
+| Component manager | `15707545551` | `a647868f18a4da593b4829bae6a57841e8f0c2f00bb859c21ba4d0059fc7e28d` [Installer](https://github.com/janhavelka/SEN059x/actions/runs/47082314411/job/144169997186) |
+
+Neither pinned FieldCore product profile links SEN059x. For SEN0591 and SEN0592, physical measurements, configuration effects and restoration, power-cycle persistence, wire timing and multidrop behavior still require identified fixtures and authorization. Rows 28–30 remain Blocked and 30A Partial. No software stage remains eligible. [Per-SKU evidence and reopening conditions](#30a--per-sku-bench-evidence-phase-b)
