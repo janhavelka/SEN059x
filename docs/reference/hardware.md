@@ -42,10 +42,11 @@ On a non-isolated multidrop bus, provide a common reference, terminate the two p
 3. Use either the board console or the direct probe below for a given run. Record the SKU marking, fixture, measured supply, adapter, termination and echo behavior, serial settings, target geometry and reference distance, build identity and capture resolution. Wait for each result before starting the next read. [Measurement campaign](../prompts/28-bench-measurements.md)
 
 For an auto-direction USB–RS485 adapter, disconnect any board controller and
-substitute the adapter's port for `COM16`. The trace records the request bytes
-accepted by the host serial API, the response bytes seen by the host and the
-host elapsed time. Use an analyzer for on-wire bytes, actual drain, DE/RX
-handover and frame timing.
+substitute the adapter's port for `COM16`. The trace shows the request bytes
+accepted by the host serial API and the response bytes observed before the
+read completed or timed out. A successful read also prints `host_elapsed` in
+seconds. Use an analyzer for on-wire bytes, actual drain, DE/RX handover and
+frame timing.
 
 ```sh
 python examples/python/sen059x_probe.py --port COM16 --model SEN0592 --address 1 --baud 115200 --mode realtime --trace
