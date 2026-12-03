@@ -45,7 +45,7 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 30 | `bench-shared-bus` | Blocked |
 | 30A | `bench-audit` | Partial |
 | 31 | `operator-docs` | Complete |
-| 32 | `delivery-review` | In progress |
+| 32 | `delivery-review` | Complete |
 | 32A | `delivery-audit` | Planned |
 
 ## Stage evidence
@@ -3383,3 +3383,21 @@ The wrapper published the phase-b guide and report at `45aed16137c892de370db27a6
 | Fault coverage and test simplicity | Across all six SKU/profile pairs the host fixtures passed 54 fault cases and 12 block timeout/exception cases. The separate adverse replay passed 24 cases and rejected six reversed-CRC expectations. Cancellation held DE until drain completed, a lost acknowledgement preserved 100 mm as untrusted history, and a mismatching addressed readback reported 700 mm. [Fault assertions](../../test/native/campaign_faults.py) · [Block assertions](../../test/native/campaign_operations.py) |
 
 The lead replayed the README through the Release host console and checked the zero-transfer preview and verified 750 mm write. The SEN0592 smoke replay returned 751 mm in 10 simulated ms. Both retained installed README callers printed `751 mm, raw 751, age 25 ms`. CI on the reviewed SHA passed 85 offline Python tests, 35 native tests and 1,758 campaign cases in 543 transcripts. Phase d owns the acceptance receipt and CI for the published corrections. [Release checks](https://github.com/janhavelka/SEN059x/actions/runs/47063804362/job/144105552063)
+
+### 32 — Software delivery acceptance, phase d
+
+**Complete at `047e74cfe9fca49d8422f9857e9fe1cf5f34ac54`.** The wrapper verified this commit on both `main` and `origin/main`. Its diff from `45aed161` contains the three report corrections and the six independent review results above. Clean-source receipt `local-checks/20261203-094238-acceptance-42424/receipt.json` passed whitespace, Release Ninja configure/build and all 35 CTests. All 11 CI jobs passed on the same revision. The Release job passed 85 offline Python tests, the probe self-test, and 1,758 host cases in 543 transcripts. It detected a deliberately incorrect CRC and passed the restored test. [CI run](https://github.com/janhavelka/SEN059x/actions/runs/47068979186) · [Release and campaign](https://github.com/janhavelka/SEN059x/actions/runs/47068979186/job/144123211356)
+
+| Delivered ESP32-S3 build | Verified result at `047e74cf` |
+| --- | --- |
+| Primary Arduino | Root and nested probes and the full console built with PlatformIO Core 6.2.0, espressif32 8.0.0 and Arduino 3.3.12 (framework package 4.30312.261024). [Primary console](https://github.com/janhavelka/SEN059x/actions/runs/47068979186/job/144123211504) |
+| FieldCore-compatible Arduino | The full console built with Core 6.1.19, pioarduino 55.03.311 (resolved 55.3.311) and Arduino 3.3.11. [FieldCore console](https://github.com/janhavelka/SEN059x/actions/runs/47068979186/job/144123211094) |
+| Native console | ESP-IDF 5.5.5 linked `sen059x_console.bin` with clean application and library revision `047e74c`. [Native console](https://github.com/janhavelka/SEN059x/actions/runs/47068979186/job/144123211111) |
+| Installed PlatformIO archive | Tarball SHA-256 `691457198a110345228c1b1a49a2ebe0676d585072905cd54c994c8980fbecd2`. The installer verified 30 entries, passed the desktop caller and linked the ESP-IDF 5.5.5 consumer. [Installer](https://github.com/janhavelka/SEN059x/actions/runs/47068979186/job/144123384177) |
+| Installed component-manager archive | Tarball SHA-256 `a0126bb04918af8d9cbb88ede53a80da00a407ca093f1ed80c0be0ee37df153f`. Its independent installer verified 30 entries, passed the desktop caller and linked the ESP-IDF 5.5.5 consumer. [Installer](https://github.com/janhavelka/SEN059x/actions/runs/47068979186/job/144123936211) |
+
+The 11 artifacts checked by the inspector comprised four Arduino builds, the native console, two archives, two installed consumers, the runner evidence and the public reference. Both installed consumers compiled 12 library sources and linked the request, reply and health symbols. The package version is `0.0.0-dev.0`. [Artifact inspection](https://github.com/janhavelka/SEN059x/actions/runs/47068979186/job/144125083781)
+
+Two fresh acceptance reviewers found no further correction. All 240 human and machine operation replays passed. The lead checked six additional address-254 traces from `C:/esp/build/sen059x-loop/32d-094237/operations/challenge.py`. Each rejected standard address selection with zero transfers, then read 731 mm in isolated mode, verified a UART-unit write at `0x0209` by separate addressed readback, and retained 731 mm after exception 2. The README walkthrough verified a 750 mm threshold after a zero-transfer preview. The smoke replay returned 751 mm in 10 simulated ms, and the two retained installed README examples printed 751 mm at age 25 ms. All five FieldCore fixtures and the adverse replay passed. The fake-port probe printed elapsed time on success and empty RX on timeout. All six published exchanges matched the four archived manuals.
+
+Neither pinned FieldCore product profile links SEN059x. For both SEN0591 and SEN0592, physical measurements, configuration effects and restoration, power-cycle persistence, wire timing and multidrop behavior remain open. Prompts 28–30 stay Blocked and 30A stays Partial. Checkpoint 32A can now audit prompts 31 and 32. [Per-SKU fixture requirements](#30a--per-sku-bench-evidence-phase-b)
