@@ -46,6 +46,8 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ### Fixed
 
+- PlatformIO builds no longer recompile the framework after every commit. `generate_version.py` also runs as a `post:` script and adds the Git commit and status to project sources only.
+
 - The live commissioning runner reports `restored=false` when the requested word already matched the original and addressed readback verified it. It reports `restored=true` after a changed word has been written back and verified.
 
 - The example consoles report library and firmware Git identities independently, including when a Git hook starts the build. An installed archive without Git metadata reports an unknown library revision and state.

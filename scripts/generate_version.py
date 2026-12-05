@@ -2,8 +2,14 @@
 """Synchronize Version.h, Doxyfile and IDF manifest versions from library.json.
 
 Default behavior:
-- when run by PlatformIO as an extra script: sync version outputs if needed and
-  inject build metadata defines into the compile environment
+- as a PlatformIO ``pre:`` extra script: sync version outputs if needed
+- as a PlatformIO ``post:`` extra script: add the Git commit and status defines
+  to the project-source environment only. The framework and libraries keep
+  identical flags, so PlatformIO reuses their objects instead of recompiling
+  them whenever the commit or status changes. List the script in both phases:
+      extra_scripts = pre:scripts/generate_version.py, post:scripts/generate_version.py
+  Without the ``post:`` entry, the ``pre:`` run falls back to the global
+  environment, which works but recompiles the framework when the defines change.
 - when run standalone: sync version outputs if needed
 
 Standalone commands:
@@ -31,11 +37,21 @@ from tempfile import TemporaryDirectory
 from typing import Dict, List, Optional, Tuple
 
 ENV = None
+PROJENV = None
 try:
     Import("env")  # type: ignore[name-defined]  # PlatformIO / SCons built-in
     ENV = env  # type: ignore[name-defined]
 except Exception:
     ENV = None
+
+if ENV is not None:
+    try:
+        # PlatformIO exports projenv once the project builder exists, so only
+        # post: scripts see it. SCons raises UserError before that.
+        Import("projenv")  # type: ignore[name-defined]
+        PROJENV = projenv  # type: ignore[name-defined]
+    except Exception:  # pylint: disable=broad-except
+        PROJENV = None
 
 # Both package managers accept numeric versions and SemVer prereleases.
 NUMBER = r"(?:0|[1-9][0-9]*)"
@@ -168,10 +184,20 @@ def _cpp_string_literal(value: str) -> str:
     return f'\\"{escaped}\\"'
 
 
-def _append_build_metadata_defines(namespace: str, project_root: Path) -> None:
+def _post_phase_configured() -> bool:
     if ENV is None:
-        return
+        return False
+    scripts = ENV.GetProjectOption("extra_scripts", [])
+    if isinstance(scripts, str):
+        scripts = [scripts]
+    for entry in scripts:
+        entry = str(entry).strip().replace("\\", "/")
+        if entry.startswith("post:") and entry.endswith("/generate_version.py"):
+            return True
+    return False
 
+
+def _append_build_metadata_defines(target_env, namespace: str, project_root: Path) -> None:
     library = _get_git_info(project_root)
     defines = _git_defines(_macro_prefix(namespace), library)
     app_path = ENV.GetProjectOption("custom_app_source_root", "")
@@ -180,10 +206,13 @@ def _append_build_metadata_defines(namespace: str, project_root: Path) -> None:
         app = library if app_root == project_root.resolve() else _get_git_info(app_root)
         defines.update(_git_defines("SEN059X_APP", app))
 
-    existing = ENV.ParseFlags(ENV.get("BUILD_FLAGS", []))["CPPDEFINES"] + ENV.get("CPPDEFINES", [])
+    # SCons stores appended CPPDEFINES as a deque, which a list cannot concatenate.
+    existing = target_env.ParseFlags(target_env.get("BUILD_FLAGS", []))["CPPDEFINES"] + list(
+        target_env.get("CPPDEFINES", [])
+    )
     for define in existing:
         defines.pop(define if isinstance(define, str) else define[0], None)
-    ENV.Append(CPPDEFINES=[(name, _cpp_string_literal(value)) for name, value in defines.items()])
+    target_env.Append(CPPDEFINES=[(name, _cpp_string_literal(value)) for name, value in defines.items()])
 
 
 def _write_build_identity(library_root: Path, app_root: Path, output: Path) -> None:
@@ -390,7 +419,6 @@ def main(args: List[str]) -> int:
 
     if not args:
         _sync_outputs(project_root, check_only=False, quiet=True)
-        _append_build_metadata_defines(_resolve_namespace_dir(project_root).name, project_root)
         return 0
 
     command = args[0]
@@ -426,6 +454,18 @@ if __name__ == "__main__":
     raise SystemExit(main(sys.argv[1:]))
 
 if ENV is not None:
-    result = main([])
-    if result != 0:
-        raise SystemExit(result)
+    _root = _find_project_root()
+    if PROJENV is not None:
+        _append_build_metadata_defines(PROJENV, _resolve_namespace_dir(_root).name, _root)
+    else:
+        result = main([])
+        if result != 0:
+            raise SystemExit(result)
+        if not _post_phase_configured():
+            print(
+                "generate_version.py: no post: entry in extra_scripts; build "
+                "metadata goes to the global environment and forces framework "
+                "rebuilds",
+                file=sys.stderr,
+            )
+            _append_build_metadata_defines(ENV, _resolve_namespace_dir(_root).name, _root)
