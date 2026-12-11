@@ -30,7 +30,7 @@ struct Change {
   std::uint32_t verifyBps;
 };
 
-// Independent FC06 cases from OPERATIONS.csv. Seed each from an actual FC03 reply.
+// Independent FC06 cases from operations.csv. Seed each from an actual FC03 reply.
 constexpr Change CHANGES[] = {
     {Setting::Address, {SettingUnit::Address, 5}, 0x0200, 1, 5, 115200},
     {Setting::Baud, {SettingUnit::BaudCode, 3}, 0x0201, 9, 1, 9600},

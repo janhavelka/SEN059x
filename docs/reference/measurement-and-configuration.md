@@ -134,8 +134,8 @@ on the beam angle but give no direction or magnitude for the change.
   about 5 ms. A third-party SEN0591 driver waits 50 ms before using a new
   rate. After a qualified ACK of a rate change, the example owner holds the
   wire with DE in receive for 100 ms (`BAUD_SWITCH_HOLDOFF_US`) before its
-  verification read at the new rate. An address change verifies at once,
-  because its ACK comes from the old address. Verify the new link by
+  verification read at the new rate. An address change at an unchanged
+  baud verifies without the holdoff. Verify the new link by
   reading at the new settings. The SEN0591 acknowledgement rate and
   switching delay are unobserved. [SEN0591 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m) · [SEN0592 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0592_Ultrasonic_Ranging_Sensor_5m) · [Reference frames](protocol/modbus_vectors.csv) · [Community drivers](source_links/registry-survey.md) · [Owner holdoff](../../examples/common/Scheduler.h)
 - **Persistence and factory words.** DFRobot states neither whether written
@@ -165,8 +165,9 @@ on the beam angle but give no direction or magnitude for the change.
 The SEN0592 observations in this guide come from one marked unit on
 11 December 2026. It was connected to an ESP32-S3 board through a
 transceiver with DE and /RE tied together, at address 1 and 115200 baud
-8N1, with a person about 0.4–0.7 m from the sensor. The follow-up prompt
-lists each observation and the behaviour it changed. Raw logs, the
+8N1, with a person about 0.4–0.7 m from the sensor. The progress ledger
+summarizes the results and what remains open. The archived remediation
+prompt lists each observation and the behaviour it changed. Raw logs, the
 campaign script and the raw-frame tool are archived outside the library in
 `C:/esp/build/sen059x-loop/hil-20261211/`. The SEN0591 needs its own run.
-[SEN0592 observations](../prompts/followup/F1-sen0592-bench-remediation.md#inputs) · [SEN0591 follow-up](../prompts/followup/F2-sen0591-bench-parity.md)
+[Bench results](../prompts/PROGRESS.md) · [Archived SEN0592 observations](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/followup/F1-sen0592-bench-remediation.md#inputs) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Remaining SEN0592 rows](../prompts/followup/F3-shared-bus-bench.md)

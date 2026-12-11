@@ -18,7 +18,7 @@ struct Case {
   Timeline::Bytes vendorFrame;
 };
 
-// DFRobot table 2, OPERATIONS.csv and the isolated 0xFF destination. These FC06
+// DFRobot table 2, operations.csv and the isolated 0xFF destination. These FC06
 // bytes include independently calculated CRCs. Each row starts at address 1, 115200 bps.
 const Case CASES[]{
     {Setting::Address, {SettingUnit::Address, 5}, 1, {5, 115200}, {255, 6, 2, 0, 0, 5, 0x5D, 0xAF}},

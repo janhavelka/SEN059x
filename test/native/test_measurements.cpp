@@ -37,7 +37,7 @@ static_assert(!std::is_invocable_v<decltype(decodeMeasurementResponse), const st
   } while (false)
 
 // DFRobot examples 1–3 from modbus_vectors.csv. The echo pair is synthetic,
-// using the 0x010A operation in OPERATIONS.csv.
+// using the 0x010A operation in operations.csv.
 struct Example {
   Kind kind;
   Tx tx;

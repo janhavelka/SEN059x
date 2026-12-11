@@ -141,7 +141,7 @@ def main():
     args = parser.parse_args()
     if not __debug__:
         parser.error("Run with Python assertions enabled.")
-    rows = fixture_rows("docs/prompts/OPERATIONS.csv")
+    rows = fixture_rows("docs/reference/protocol/operations.csv")
     golden = {r["case"]: r for r in fixture_rows("docs/reference/protocol/modbus_vectors.csv")}
     assert len(rows) == 20 and sum(row["function"] == "FC06" for row in rows) == 8
     assert len(golden) == 6 and {r["manufacturer_case"] for r in rows if r["manufacturer_case"]} == set(golden)

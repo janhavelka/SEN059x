@@ -124,7 +124,7 @@ termination and measurement limits, the
    observation that contradicts ordered replies, goes to design review. A bench application
    added as an example, or any other change, needs native positive and failure cases, the
    affected human, machine and Python checks, the probe self-test, snapshot verification,
-   the promptset check, the three console builds (two Arduino profiles and ESP-IDF 5.5.5), a
+   the documentation check (`scripts/check_docs.py`), the three console builds (two Arduino profiles and ESP-IDF 5.5.5), a
    changelog entry under Unreleased and CI on the final revision.
 7. **Evidence and documents.** Record results with fixture, date and evidence path in the
    hardware guide, the measurement reference and the open questions. Keep single-fixture
@@ -149,7 +149,7 @@ termination and measurement limits, the
   head's address and baud match its recorded state, and the S2 range word matches its
   as-found value.
 - A missing row makes the entry Partial or Blocked with the setup needed. Any software
-  change meets Work item 6, and the native and Python suites and the promptset check pass on
+  change meets Work item 6, and the native and Python suites and the documentation check (`scripts/check_docs.py`) pass on
   the final revision.
 
 ## Delegation and self-audit

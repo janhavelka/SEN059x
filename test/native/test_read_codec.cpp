@@ -35,7 +35,7 @@ constexpr std::uint8_t BYTE_CANARY = 0xA5;
   } while (false)
 
 // The four published pairs come from modbus_vectors.csv. The remaining pairs
-// use OPERATIONS.csv words and independently calculated CRC-16/MODBUS values.
+// use operations.csv words and independently calculated CRC-16/MODBUS values.
 struct ReadCase {
   std::uint16_t startRegister;
   std::uint16_t count;

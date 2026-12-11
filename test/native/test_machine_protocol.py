@@ -592,7 +592,7 @@ def jobs(executable, model, machine, transcript):
 
 
 def replay(args):
-    rows = fixture_rows("docs/prompts/OPERATIONS.csv")
+    rows = fixture_rows("docs/reference/protocol/operations.csv")
     golden = {r["case"]: r for r in fixture_rows("docs/reference/protocol/modbus_vectors.csv")}
     assert len(rows) == 20 and len(golden) == 6 and sum(r["function"] == "FC06" for r in rows) == 8
     assert {r["manufacturer_case"] for r in rows if r["manufacturer_case"]} == set(golden)

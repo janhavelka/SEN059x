@@ -14,9 +14,9 @@ base and the in-scope edits, and preserve unrelated edits. Only the lead commits
 
 The prerequisite is the F1 corrective revision and a passing CI run on that exact commit,
 both recorded in the `bench-remediation` entry in PROGRESS with the changed entry points and
-the tests that cover them. Rerun the native and Python suites from docs/verification.md on
-the current revision. Without the recorded revision and CI run, only the read-only preflight
-in Work item 1 may proceed.
+the tests that cover them. Rerun the native and Python suites from
+[verification](../../verification.md) on the current revision. Without the recorded revision
+and CI run, only the read-only preflight in Work item 1 may proceed.
 
 Confirm the SKU marking, a supply within 3.3–12 V (24 V exceeds the SEN0591 rating) and the
 transceiver wiring. Take the current endpoint from the installation record or a read at the
@@ -49,7 +49,7 @@ disconnect any USB–RS485 adapter from the wire.
 - Console firmware: env `sen059x-cli-usb-rs485` in the
   [console PlatformIO file](../../../examples/01_basic_bringup_cli/platformio.ini) (TX16,
   DE17, RX18, native USB console). Commands are in the
-  [operator reference](../../operator-cli.md) and docs/cli-contract.md.
+  [operator reference](../../operator-cli.md) and the [CLI contract](../../cli-contract.md).
 - Read-only probe firmware: env `sen059x-probe-usb-rs485` in the root
   [PlatformIO file](../../../platformio.ini).
 - Archive outside the library in `C:/esp/build/sen059x-loop/hil-20261211/`: `hil.py`
@@ -89,8 +89,8 @@ disconnect any USB–RS485 adapter from the wire.
 | O10 | A request 5–600 ms into a measurement was ignored or answered after the first reply. One sent 2–3 ms into a settings read or write suppressed both replies. One sent 20 ms after a request to an absent address was answered. No older reply followed a newer one in ten probes. | Reply order for each case, with both requests and every reply identified. | Run (item 6). Settings-write case conditional on write permission |
 
 Supporting sources: the [Modbus notes](../../reference/protocol/Modbus_RTU_notes.md), the
-[hardware guide](../../reference/hardware.md) and the operation cases in
-docs/reference/protocol/operations.csv.
+[hardware guide](../../reference/hardware.md) and the
+[operation cases](../../reference/protocol/operations.csv).
 
 ## Work
 
@@ -191,7 +191,7 @@ docs/reference/protocol/operations.csv.
    invalidates the ordering assumption in item 6 goes to design review, not to a delay
    change. Any change needs native positive and failure cases on both SKUs, the affected
    human, machine and Python checks, the probe self-test, snapshot verification, the
-   promptset check, the three console builds (two Arduino profiles and ESP-IDF 5.5.5), a
+   documentation check (`scripts/check_docs.py`), the three console builds (two Arduino profiles and ESP-IDF 5.5.5), a
    changelog entry under Unreleased and CI on the final revision.
 10. **Evidence and documents.** Record the SEN0591 results with fixture, date and evidence
     path in the register map, the measurement and Modbus references and the open questions.
@@ -219,8 +219,8 @@ docs/reference/protocol/operations.csv.
   and the repetitions.
 - Addressed reads of all eight words at the as-found endpoint equal the verified as-found
   snapshot, or the entry records a safe stop with the last verified state.
-- Any software change meets Work item 9. The native and Python suites and the promptset
-  check pass on the final revision.
+- Any software change meets Work item 9. The native and Python suites and the documentation
+  check (`scripts/check_docs.py`) pass on the final revision.
 
 ## Delegation and self-audit
 

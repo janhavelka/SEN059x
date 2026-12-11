@@ -20,7 +20,7 @@ std::string hex(std::uint16_t word) {
   return out;
 }
 
-// Operator values and raw register words come from the FC06 rows of OPERATIONS.csv.
+// Operator values and raw register words come from the FC06 rows of operations.csv.
 // A separate RTU encoder in this fixture makes the frame expectation independent of the codec.
 struct WriteCase {
   const char* key;

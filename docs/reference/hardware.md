@@ -39,7 +39,7 @@ On a non-isolated multidrop bus, provide a common reference, terminate the two p
 
 1. Check the physical SKU marking and connect one sensor to one RS485 controller. A regulated 5 V bench supply is within both SKU ratings. Measure it across red and black at the sensor, connect white to A and yellow to B, and provide a common reference for a non-isolated link. Keep sensor supply voltage off the controller's UART pins. Wait at least one second after powering the sensor. [SEN0592 ratings and harness](https://wiki.dfrobot.com/sen0592/) · [ESP32-S3 wiring](../../examples/espidf_basic/README.md)
 2. Start a new sensor at address 1, 115200 baud, 8N1. Use the actual address and baud if it has been commissioned. Send one `0x03` read of register `0x0101`, which starts a measurement and returns a word in millimetres. At address 1 the request is `01 03 01 01 00 01 D4 36`. The published 751 mm reply is a reference example. Compare live readings with a measured target within the 30–5000 mm rating. [SEN0592 Modbus reference](https://wiki.dfrobot.com/sen0592/docs/19640)
-3. Use either the board console or the direct probe below for a given run. Record the SKU marking, fixture, measured supply, adapter, termination and echo behavior, serial settings, target geometry and reference distance, build identity and capture resolution. Wait for each result before starting the next read. [Measurement campaign](../prompts/28-bench-measurements.md)
+3. Use either the board console or the direct probe below for a given run. Record the SKU marking, fixture, measured supply, adapter, termination and echo behavior, serial settings, target geometry and reference distance, build identity and capture resolution. Wait for each result before starting the next read. [Bench results](../prompts/PROGRESS.md) · [Remaining SEN0592 rows](../prompts/followup/F3-shared-bus-bench.md)
 
 For an auto-direction USB–RS485 adapter, disconnect any board controller and
 substitute the adapter's port for `COM16`. The trace shows the request bytes
@@ -63,8 +63,9 @@ configuration spans such as `readregs 0x0205 2` with zero transfers, because
 a bench unit returned only the first requested word. [Factory settings and units](measurement-and-configuration.md#configuration-on-the-rs485-models) · [Operator commands](../operator-cli.md)
 
 Use the checked-in SEN0592 console replay to rehearse the first read without a
-serial port. It returns 751 mm from the scripted dispatcher response. Readback,
-commissioning and multidrop observations remain physical work. [Offline replay](../../README.md#first-sensor-read) · [Isolated commissioning](../prompts/29-bench-commissioning.md) · [Multidrop campaign](../prompts/30-bench-shared-bus.md)
+serial port. It returns 751 mm from the scripted dispatcher response. One
+SEN0592 has completed readback and isolated commissioning on the bench. The
+SEN0591 run and multidrop observations remain physical work. [Offline replay](../../README.md#first-sensor-read) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Multidrop campaign](../prompts/followup/F3-shared-bus-bench.md)
 
 ## Mechanical dimensions and panel openings
 

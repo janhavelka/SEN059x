@@ -22,7 +22,7 @@ using Frame = std::array<std::uint8_t, 8>;
     }                                                                      \
   } while (false)
 
-// Synthetic 0x0206 cases from OPERATIONS.csv, encoded independently of the builders.
+// Synthetic 0x0206 cases from operations.csv, encoded independently of the builders.
 constexpr Frame READ{1, 3, 2, 6, 0, 1, 0x65, 0xB3};
 constexpr Frame WRITE{1, 6, 2, 6, 2, 0xEE, 0xE9, 0x5F};
 constexpr std::uint8_t ORIGINAL[]{1, 3, 2, 0, 100, 0xB9, 0xAF};

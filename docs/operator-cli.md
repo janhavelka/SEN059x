@@ -47,7 +47,7 @@ Diagnostics
 
 The configuration keys are `address`, `baud`, `polarity`, `threshold`, `angle`, `uart-unit`, `noise` and `range`. A write preview performs zero transfers. Confirm a write only on a physically isolated device after `maintenance on isolated`. The grant covers one write. An addressed write verifies with FC03 at the intended endpoint. For a baud change the owner first holds the wire for 100 ms after the ACK, because a SEN0592 ignored requests at the new rate for up to about 30 ms. A vendor send requires `profile dfrobot-isolated`. Use a separate addressed read for evidence of its effect.
 
-A machine client attaches with `@1 session <nonce>`, choosing a new nonce on each attachment, then increments its request ID. Match the boot ID, session, request and operation on each accepted operation's terminal record. A successful live result has `code="OK"` and `data.disposition="Ok"`. `job status` and `result <op>` inspect pending or retained work without a transfer. [Schema and fields](prompts/CLI_CONTRACT.md#machine-channel-for-the-host-runner)
+A machine client attaches with `@1 session <nonce>`, choosing a new nonce on each attachment, then increments its request ID. Match the boot ID, session, request and operation on each accepted operation's terminal record. A successful live result has `code="OK"` and `data.disposition="Ok"`. `job status` and `result <op>` inspect pending or retained work without a transfer. [Schema and fields](cli-contract.md#machine-channel-for-the-host-runner)
 
 ## Recover after an uncertain write
 
@@ -69,14 +69,21 @@ A request that ends without an attributable reply retires the wire. A
 timeout result shows the cleanup `BUS_BUSY` "Wire settlement required". The
 owner then keeps the wire reserved for a late-reply guard. The guard lasts
 from the terminal or TX drain for the documented device maximum of the
-retired register, the reply time and one RTU frame gap. The device maximum
+retired request, the reply time and one RTU frame gap. The device maximum
 adds 750 ms for processed distance, 140 ms for each other measurement word
-and 50 ms per configuration word or write. A complete attributable late reply inside the
-guard settles the wire at once. Other bytes are discarded. After the guard
-the wire settles on one frame gap of silence. A silent timeout needs no
-controller restart or sensor power cycle. Before every transmission the
-owner also discards unsolicited bytes and waits for one frame gap of
-silence. That wait counts toward the request's deadline.
+and 50 ms per configuration word or write. A retired marker allows one
+ranging cycle. A complete attributable late reply inside the guard settles
+the wire at once. Other bytes are discarded. After the guard the wire
+settles on one frame gap of silence. The owner does this in its normal
+service loop, so a silent timeout needs no controller restart or sensor
+power cycle.
+
+Before every transmission the owner discards unsolicited bytes and waits
+for one frame gap of silence at the request's own baud. This includes an
+attribution marker, the request that follows it and the readback after a
+write's ACK or baud holdoff. The wait uses the request's own deadline. If
+the line never quiets, that exchange ends at the deadline with zero
+transfers. `stats` adds the discarded bytes to `discardedBytes`.
 
 Settlement leaves the endpoint of the retired request, its address and
 baud, quarantined. Requests to other endpoints proceed. Before the next
@@ -84,11 +91,27 @@ request to that endpoint, the owner sends one attribution marker. It is an
 FC03 of real-time distance and temperature (`0x0101`, count 2). If a reply
 of that length may still arrive late, the marker reads `0x0102` alone, and
 if that length may also arrive, `0x0100` with count 3. The marker starts
-one ranging cycle. Only its exact reply
-clears the quarantine. The owner discards its words and changes no sample,
-health record, setting or endpoint trust. If the marker fails, the waiting
-request ends with `LINK_LOST` "Endpoint attribution unresolved" and sends
-nothing of its own. The quarantine remains for the next request.
+one ranging cycle. The owner allows it 140 ms of device time, or 750 ms for
+`0x0100`, within the waiting request's deadline. The console adds the
+marker's budget to the deadline of a request to a quarantined endpoint. Only the marker's exact reply clears
+the quarantine. A late exception does not. The owner discards the marker's
+words and changes no sample, health record, setting or endpoint trust. If
+the marker fails, the waiting request ends with `LINK_LOST` "Endpoint
+attribution unresolved" and sends nothing of its own. The quarantine
+remains for the next request.
+
+A quarantine entry expires 10 s after the last failure at that endpoint.
+When replies of all three marker lengths may still arrive late, no marker
+is possible. Requests to that endpoint then end with `LINK_LOST`
+"Endpoint attribution unresolved" and zero transfers until the entry
+expires. The owner holds up to 16 quarantined endpoints and never drops a
+live one. If all 16 are live, a newly retired wire stays reserved until one
+expires.
+
+A write's readback at a quarantined intended endpoint first sends the
+marker. If the marker fails, the write keeps its FC06 transmission and ACK
+and ends unverified. A deadline that ends during the 100 ms baud holdoff
+likewise ends the write with its ACK and no readback.
 
 | Passive command | Human output | Machine `data` field |
 | --- | --- | --- |
@@ -96,12 +119,16 @@ nothing of its own. The quarantine remains for the next request.
 | `status` | `Attribution marker pending for address <address> at <baud> baud` | `quarantined` (array of `address` and `baud`) |
 | `stats` | `discardedBytes`, `settlements`, `markers`, `markerFailures` | The same counter names |
 
-`recover` services the same steps and reports `BUS_BUSY` "Late-reply guard
-or quiet line pending" until the wire settles. An application whose adapter
-can confirm physical isolation can call `recoverIsolated()` to settle the
-wire at once and clear the quarantine. Both board adapters decline that
-confirmation. A TX drain that never completes keeps the wire unavailable.
-If the wire stays busy, stop the controller. On the isolated bench,
+`recover` runs the same settlement step on demand. It reports `BUS_BUSY`
+"Late-reply guard or quiet line pending" until the wire settles and "Host
+transport settled." afterwards. An application whose adapter can confirm
+physical isolation can call `recoverIsolated()`. It settles a retired wire
+at once and clears its quarantine, and on a settled wire it clears the
+quarantine of each endpoint the adapter confirms. Both board adapters
+decline that confirmation.
+
+Only a transmitter fault, a TX drain that never completes, keeps the wire
+unavailable. In that case stop the controller. On the isolated bench,
 power-cycle the sensor and restart the controller on the settled link.
 These board adapters cannot independently verify an external sensor reset.
 Identify the model again and allow the one-second startup hold.
@@ -125,12 +152,15 @@ that result is retained.
 
 A vendor send in `dfrobot-isolated` likewise needs a separate addressed read,
 even when local TX completed normally. After the send the owner listens for
-50 ms plus one reply time. A SEN0592 acknowledged vendor writes about 13 ms
-after TX from its unicast address before the change. A qualified FC06 echo
-appears as `Vendor reply: FC06 echo from address <n> (diagnostic only)`, or
-in machine output as `vendorReply=true` and `responderAddress`. Otherwise the
-result shows `Vendor reply: none qualified`. Neither outcome verifies the
-setting.
+50 ms plus one reply time and then needs one frame gap of silence before
+the deadline. The console budgets two frame gaps and 5 ms for this. A
+SEN0592 acknowledged vendor writes about 13 ms after TX from its unicast
+address before the change. A qualified FC06 echo appears as `Vendor reply:
+FC06 echo from address <n> (diagnostic only)`, or in machine output as
+`vendorReply=true` and `responderAddress`. Otherwise the result shows
+`Vendor reply: none qualified`. Neither outcome verifies the setting. If
+traffic continues until the deadline, the send fails and its unit's
+previous unicast endpoint is quarantined like a silent request.
 [Late-reply guard and marker](reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus) ·
 [Arduino line recovery](../examples/01_basic_bringup_cli/README.md#uart-evidence-and-recovery) ·
 [Native console wiring and startup](../examples/espidf_basic/README.md)
@@ -167,7 +197,7 @@ These captures use the host dispatcher at source revision
 `07f36d34afb7d4225809192b4db61efe511317e6`. The time and device responses
 come from host fixtures. See the checkout's native build instructions for
 `human_terminal` and `test_human_commissioning --transcript`.
-[Native build](prompts/VERIFICATION.md#native-c-and-consumer-fixtures) ·
+[Native build](verification.md#native-c-and-consumer-fixtures) ·
 [Host console runner and passive reconciliation](../examples/python/README.md)
 
 The captured exchanges show a SEN0591 temperature watch, a retained sample after an injected drain error, and SEN0592 threshold commissioning through both write paths. Each scenario starts with a fresh scripted device and clock. [Dispatcher transcript excerpts](examples/cli-transcript.txt)

@@ -204,7 +204,7 @@ def named_and_numeric(profile, sku, rows, emit):
 
 
 def run_cases(profile, sku, suite, emit):
-    rows = fixture_rows("docs/prompts/OPERATIONS.csv")
+    rows = fixture_rows("docs/reference/protocol/operations.csv")
     gold = {r["case"]: r for r in fixture_rows("docs/reference/protocol/modbus_vectors.csv")}
     assert len(rows) == 20 and len(gold) == 6
     if suite == "addressed":

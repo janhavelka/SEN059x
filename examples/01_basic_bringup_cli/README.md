@@ -21,7 +21,7 @@ defined idle level at the MCU RX input while /RE disables RO. For another board,
 `SEN059X_RX_GPIO`, `SEN059X_TX_GPIO` and `SEN059X_DE_GPIO` to three available GPIOs.
 The build rejects overlaps with the console (UART0 RX44/TX43 on this board, or GPIO19/20
 for USB CDC). For a checkout build, replace the three GPIO values under `build_flags` in
-[arduino-primary.ini](../arduino-primary.ini). Both console environments use these defaults.
+[arduino-primary.ini](../arduino-primary.ini). Both DevKitC-1 console environments use these defaults.
 
 Power the sensor before starting or resetting the ESP32-S3. For an independent sensor
 supply, confirm power at the sensor, then reset the controller to start a fresh one-second
@@ -50,6 +50,11 @@ pio --version
 pio run --project-dir examples/01_basic_bringup_cli -e sen059x-cli-fieldcore-esp32s3
 pio pkg list --project-dir examples/01_basic_bringup_cli -e sen059x-cli-fieldcore-esp32s3
 ```
+
+The `sen059x-cli-usb-rs485` environment builds the same console for the maintainer's HIL
+bench board: RS485 TX on GPIO16, DE and /RE on GPIO17, RX on GPIO18, console on the
+native USB CDC port and 4 MB flash. The two environments above keep the DevKitC-1 wiring.
+Give another board its own environment with its pins and flash size.
 
 Connect the ESP32-S3's USB-to-UART port and run `pio device list` to identify its serial
 port. Substitute that port for `COM7` below. For the FieldCore profile use
@@ -176,10 +181,11 @@ Use the vendor send form only on an isolated single-sensor link. The following
 sequence previews and sends a threshold change. Record the operation ID reported
 by the console, then run the separate addressed read. Use `result <op>` with the
 recorded ID to retrieve the original send completion, which keeps `verified=false`.
-After the send the owner listens for 50 ms plus one reply time. A SEN0592
-acknowledged vendor writes about 13 ms after TX from its unicast address before the
-change. The result reports a qualified echo as `Vendor reply: FC06 echo from address
-<n> (diagnostic only)` and otherwise `Vendor reply: none qualified`.
+After the send the owner listens for 50 ms plus one reply time, then waits for one
+RTU frame gap of silence. A SEN0592 acknowledged vendor writes about 13 ms after TX
+from its unicast address before the change. The result reports a qualified echo as
+`Vendor reply: FC06 echo from address <n> (diagnostic only)` and otherwise
+`Vendor reply: none qualified`.
 
 ```text
 profile dfrobot-isolated
@@ -195,7 +201,7 @@ with `config read <key>`. After a send-only address or baud change, select the i
 endpoint first with `useaddr 5` or `host baud 9600`, respectively. These commands
 change the local selection. The subsequent addressed read supplies evidence of
 the sensor's setting. [Operator command reference](../../docs/operator-cli.md) ·
-[Command and machine protocol contract](../../docs/prompts/CLI_CONTRACT.md)
+[Command and machine protocol contract](../../docs/cli-contract.md)
 
 ## UART evidence and recovery
 
@@ -217,15 +223,17 @@ late-reply guard, a retired full request can settle on a separately observed, co
 device reply. Recovery discards that reply. Other bytes are discarded and counted. After
 the guard the wire settles on one RTU frame gap of silence with an empty FIFO. Before the
 next request to the same address and baud, the owner sends one attribution marker and
-discards its words. Before every transmission it also discards unsolicited RX and waits
-for one frame gap of silence. A partial send or lost reply therefore needs no controller
-restart. `status` shows the guard end and any pending marker, and `stats` counts
-discarded bytes, settlements and markers.
+discards its words. The quarantine expires 10 s after the last failure at that
+endpoint. Before every transmission it also discards unsolicited RX and waits for one
+frame gap of silence within that request's deadline. A partial send or lost reply
+therefore needs no controller restart. `status` shows the guard end and any pending
+marker, and `stats` counts discarded bytes, settlements and markers.
 
-Only a TX drain that never completes keeps the bus unavailable. In that case stop the
-controller, isolate and power-cycle the sensor, then reconnect the settled link and
-repeat the startup procedure. The adapter has no independent input to confirm a remote
-reset, so it declines the immediate isolated recovery path. Use addressed readback to
-establish any setting affected by an interrupted write.
+Only a TX drain that never completes, a transmitter fault rather than a silent
+timeout, keeps the bus unavailable. In that case stop the controller, isolate and
+power-cycle the sensor, then reconnect the settled link and repeat the startup
+procedure. The adapter has no independent input to confirm a remote reset, so it
+declines the immediate isolated recovery path. Use addressed readback to establish any
+setting affected by an interrupted write.
 [Late-reply guard and marker](../../docs/reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus) ·
 [Recovery commands](../../docs/operator-cli.md#recover-after-an-uncertain-write)

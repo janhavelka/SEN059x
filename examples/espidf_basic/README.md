@@ -135,11 +135,11 @@ broadcast set threshold 750 confirm
 ```
 
 Record the send's operation ID. Its completion reports `verified=false`.
-After the send the owner listens for 50 ms plus one reply time. A SEN0592
-acknowledged vendor writes about 13 ms after TX from its unicast address
-before the change. A qualified echo appears as `Vendor reply: FC06 echo
-from address <n> (diagnostic only)`, otherwise `Vendor reply: none
-qualified`. Neither verifies the setting.
+After the send the owner listens for 50 ms plus one reply time, then waits
+for one RTU frame gap of silence. A SEN0592 acknowledged vendor writes about
+13 ms after TX from its unicast address before the change. A qualified echo
+appears as `Vendor reply: FC06 echo from address <n> (diagnostic only)`,
+otherwise `Vendor reply: none qualified`. Neither verifies the setting.
 Issue `config read threshold` and compare the addressed FC03 observation to
 750 mm. `result <op>` still shows the original send-only outcome. All eight
 keys support this form. After a vendor address or baud send, use `useaddr` or

@@ -1,6 +1,6 @@
 # PlatformIO ESP32-S3 UART/RS485 proof of concept
 
-Příklad je nově napsaný read-only program pro SEN0591/SEN0592, **není hardwarově otestovaný**. Používá default 115200/8N1/slave=1 a registr `0x0101`. Předpokládá RS485 half-duplex transceiver s DE a /RE elektricky spojeným na jediný GPIO (vysoká úroveň = vysílání).
+Příklad je read-only program pro SEN0591/SEN0592. Se SEN0592 byl ověřen 11. 12. 2026 na HIL desce (prostředí `sen059x-probe-usb-rs485`), se SEN0591 zatím ne. Používá default 115200/8N1/slave=1 a registr `0x0101`. Předpokládá RS485 half-duplex transceiver s DE a /RE elektricky spojeným na jediný GPIO (vysoká úroveň = vysílání).
 
 Podle skutečné desky nastav `board`, RX, TX a DE. Výchozí GPIO16/17/4 jsou uvedené ve [společném profilu](../arduino-primary.ini). Připoj VCC/GND podle modelu a RS485 A/B na oddělený transceiver. Bez transceiveru nelze připojit RS485 vedení přímo na ESP32.
 

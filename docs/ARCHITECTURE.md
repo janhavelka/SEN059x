@@ -25,9 +25,9 @@ Odkazy výše vedou na větev `rodtester`. Na výchozí větvi `main` je pro TX
 k dispozici 8 bajtů a příjem se ukončuje délkou nebo příponou. Větev
 `rodtester` má 21 bajtů pro TX a přidává režim RTU s rozlišením průkazné
 a nejednoznačné odpovědi. Samotná shoda osmi bajtů FC06 s požadavkem
-neodliší odpověď čidla od místního echa. Implementační zadání ověřuje obě
-rozhraní a zvlášť sleduje potvrzení zápisu a přečtenou hodnotu na novém
-spojení. [Rozhraní na main](https://github.com/janhavelka/FieldCore-node/blob/eccdbdcc0e9ce22beee4f54494c6c179a320d3aa/include/TunnelMonitor/rs485/Rs485OwnerTransaction.h) · [Zadání integračního testu](prompts/13-fieldcore-consumer.md) · [Názvy veřejného API](prompts/CONVENTIONS.md)
+neodliší odpověď čidla od místního echa. Testovací přípravky pro FieldCore
+ověřují obě rozhraní a zvlášť sledují potvrzení zápisu a přečtenou hodnotu na
+novém spojení. [Rozhraní na main](https://github.com/janhavelka/FieldCore-node/blob/eccdbdcc0e9ce22beee4f54494c6c179a320d3aa/include/TunnelMonitor/rs485/Rs485OwnerTransaction.h) · [Přípravky pro FieldCore](fieldcore_handoff.md) · [Názvy veřejného API v archivu](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/CONVENTIONS.md)
 
 ## Navržené softwarové oddělení
 
@@ -64,4 +64,7 @@ závislosti na konkrétním sériovém ovladači. [Porovnávané knihovny a lice
 - Teplota a echo: správné jednotky a vyznačené nejasnosti
 - Aplikace s více senzory: sériový owner a periodická výměna podle time budgetu
 
-Toto je doporučená architektura, nikoli potvrzení, že existuje připravený a otestovaný SEN059x driver.
+Toto je původní doporučená architektura. Knihovna ji dodržuje: přenosné jádro je v
+`include/SEN059x/` a `src/`, vlastník sběrnice a konzole v `examples/`. Žádný
+produktový profil FieldCore-node zatím SEN059x nepřipojuje. Fyzické ověření má
+zatím jen jeden SEN0592. [Aktuální stav](../README.md) · [Integrace s FieldCore](fieldcore_handoff.md)

@@ -36,7 +36,7 @@ struct SettingCase {
   std::uint16_t readCrc, replyCrc, writeCrc, vendorCrc;
 };
 
-// Table 2 from each SKU and the independent words in OPERATIONS.csv. CRCs were calculated
+// Table 2 from each SKU and the independent words in operations.csv. CRCs were calculated
 // offline for each request/reply; the address-5 and baud-9600 cases also appear in the manuals.
 constexpr SettingCase CASES[] = {
     {Setting::Address, SettingUnit::Address, SettingMode::Modbus, 0x0200, 1, 254, 254, 1, 1, 1, 5,

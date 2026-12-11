@@ -5,7 +5,7 @@ using namespace SEN059x;
 using scheduler_test::Timeline;
 
 constexpr auto THRESHOLD = Setting::SwitchThreshold;
-// DFRobot table 2 and OPERATIONS.csv: single-word FC03 at 0x0206, threshold in mm.
+// DFRobot table 2 and operations.csv: single-word FC03 at 0x0206, threshold in mm.
 const Timeline::Bytes THRESHOLD_REQUEST{1, 3, 2, 6, 0, 1, 0x65, 0xB3};
 const Timeline::Bytes THRESHOLD_100{1, 3, 2, 0, 0x64, 0xB9, 0xAF};
 const Timeline::Bytes THRESHOLD_750{1, 3, 2, 2, 0xEE, 0x39, 0x68};
@@ -20,7 +20,7 @@ struct WriteCase {
   Timeline::Bytes readRequest, oldReply, writeRequest, newReply;
 };
 
-// The six endpoint-preserving FC06 rows in OPERATIONS.csv, with independent RTU CRCs.
+// The six endpoint-preserving FC06 rows in operations.csv, with independent RTU CRCs.
 const WriteCase THRESHOLD_CASE{THRESHOLD,     DESIRED,   100,          THRESHOLD_REQUEST,
                                THRESHOLD_100, WRITE_750, THRESHOLD_750};
 const Timeline::Bytes WORD_0{1, 3, 2, 0, 0, 0xB8, 0x44};
@@ -67,7 +67,7 @@ const WriteCase OTHER_CASES[]{
 void previewAddressedSettings(DeviceModel model) {
   Timeline t;
   CHECK(t.owner.bind(0, model, 17, 38400));
-  // FC06 cases in OPERATIONS.csv. Only the address and baud words change the readback endpoint.
+  // FC06 cases in operations.csv. Only the address and baud words change the readback endpoint.
   struct Case {
     Setting setting;
     SettingValue value;

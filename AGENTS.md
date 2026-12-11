@@ -5,16 +5,18 @@ These instructions cover the repository. Claude Code imports this file through
 
 ## Project and evidence
 
-- Follow the current request in this staged project. The portable C++17 codec,
-  device references and stand-alone probes are implemented. The
+- Follow the current request. The portable C++17 library, example consoles,
+  host tools and stand-alone probes are implemented. The
   [README](README.md) describes the current entry points and evidence limits.
-  For implementation prompts use the [stage index](docs/prompts/README.md)
-  and its [progress ledger](docs/prompts/PROGRESS.md). When executing a
-  numbered stage, follow its [self-audit](docs/prompts/AUDIT.md) and rerun
-  the required checks after each confirmed fix. At a standalone audit
-  checkpoint, reread its listed original prompts in full and use parallel
-  reviewers to examine the actual code, diff and tests. The lead verifies
-  findings and reports fixes and final results for that range.
+  The [follow-up index](docs/prompts/README.md) lists the active follow-up
+  prompts, and the [status ledger](docs/prompts/PROGRESS.md) records
+  delivered areas, physical evidence and open items. When executing a
+  follow-up, apply the [execution contract](docs/prompts/COMMON.md) and its
+  [self-audit](docs/prompts/AUDIT.md): reread the prompt in full, use
+  parallel reviewers to examine the actual code, diff and tests, and rerun
+  the required checks after each confirmed fix. The lead verifies findings
+  and reports fixes and final results. Completed prompts stay archived in
+  Git history.
 - Select SEN0591 (3 m) or SEN0592 (5 m) explicitly. Both devices respond to
   the same measurement register addresses, so a successful read cannot
   identify the SKU.
@@ -41,7 +43,10 @@ These instructions cover the repository. Claude Code imports this file through
   background work out of the codec.
 - For new public C++ declarations, use `PascalCase` types, `camelCase`
   functions and parameters, and `CAPS_CASE` protocol constants. Use the
-  checked-in [clang-format configuration](.clang-format).
+  checked-in [clang-format configuration](.clang-format). Keep namespace
+  `SEN059x`, the SHZK-PT-style `Status`/`Err` results and the TMP1x2-style
+  health names (`DriverState`, `HealthSnapshot`). Branch on enums, not on
+  message text.
 - Follow the FieldCore-node integration model. The application owns UART
   configuration, DE/RE, elapsed time, response deadlines and retries. It
   schedules one outstanding request per bus and retains the expected address
@@ -69,8 +74,10 @@ These instructions cover the repository. Claude Code imports this file through
 - Read the relevant workflow and use its commands and pinned tool versions.
   Run the [local checks](README.md) appropriate to the change. For reference
   or frame changes, run the offline Python tests, probe self-test and
-  snapshot verification. Build the ESP32-S3 example after edits to its
-  sketch, pins or PlatformIO configuration.
+  snapshot verification. After changing documentation links, a follow-up
+  prompt or an operation case, run `python scripts/check_docs.py`. Build the
+  ESP32-S3 example after edits to its sketch, pins or PlatformIO
+  configuration.
 - Use focused local checks for small edits. When remote checks are in scope,
   verify substantial API, build, dependency or integration changes in CI on
   the exact final commit. Report any failed or unrun checks. Distinguish

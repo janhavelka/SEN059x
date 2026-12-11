@@ -1,6 +1,6 @@
 # Using SEN059x with a FieldCore RS485 owner
 
-The native fixtures exercise SEN0591 (3 m) and SEN0592 (5 m) through the installed-style `<SEN059x/SEN059x.h>` API. Select the SKU when binding the device. Both models answer the same register reads. The tests run offline and need no FieldCore checkout. Both pinned product profiles use SHZK-PT v3.0.0 and VibWire-108 v1.2.0. Integrating a SEN059x module into either firmware profile and building that profile remain open. [Profile pins and caller paths](prompts/SOURCE_MAP.md)
+The native fixtures exercise SEN0591 (3 m) and SEN0592 (5 m) through the installed-style `<SEN059x/SEN059x.h>` API. Select the SKU when binding the device. Both models answer the same register reads. The tests run offline and need no FieldCore checkout. Both pinned product profiles use SHZK-PT v3.0.0 and VibWire-108 v1.2.0. Integrating a SEN059x module into either firmware profile and building that profile remain open. [Profile pins and caller paths](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/SOURCE_MAP.md)
 
 ## Owner contracts
 
@@ -45,7 +45,7 @@ Main's malformed-frame cases also cover BadCrc, TruncatedFrame, UnexpectedAddres
 
 ## Addressed maintenance
 
-The host maintenance caller uses an enabled, idle binding and waits for bus availability. It rejects addresses 248 and 255 and 4800 baud, and a write preview emits no bytes. Both SKUs use `Setting::SwitchThreshold`, register `0x0206` in millimetres. The 100 mm seed and 750 mm request are synthetic operation cases derived from the register table. [Register inventory and sources](reference/protocol/registers.csv) · [Operation cases](prompts/OPERATIONS.csv)
+The host maintenance caller uses an enabled, idle binding and waits for bus availability. It rejects addresses 248 and 255 and 4800 baud, and a write preview emits no bytes. Both SKUs use `Setting::SwitchThreshold`, register `0x0206` in millimetres. The 100 mm seed and 750 mm request are synthetic operation cases derived from the register table. [Register inventory and sources](reference/protocol/registers.csv) · [Operation cases](reference/protocol/operations.csv)
 
 The caller uses `Configuration::buildRead` and `completeRead` to establish the initial word. On confirmation it sends one addressed FC06, reports the TX evidence, then inspects `operation()` and `snapshot(Setting::SwitchThreshold)`.
 
@@ -66,6 +66,6 @@ cmake --build .pio/sen059x-native --config Release
 ctest --test-dir .pio/sen059x-native -C Release -R "^fieldcore_" --no-tests=error --output-on-failure
 ```
 
-At SEN059x revision `38f348e749445577bd9bafb43e1b723e4f4cb4f9`, all five FieldCore tests and all 23 native tests passed in a clean GCC 15.1.0 Release build. Separate checks against each pinned product's headers matched all six Disabled/Absent result shapes and rejected a false valid bit in every case. [Acceptance record](prompts/PROGRESS.md#phase-d-fieldcore-fixture-acceptance)
+At SEN059x revision `38f348e749445577bd9bafb43e1b723e4f4cb4f9`, all five FieldCore tests and all 23 native tests passed in a clean GCC 15.1.0 Release build. Separate checks against each pinned product's headers matched all six Disabled/Absent result shapes and rejected a false valid bit in every case. [Archived acceptance record](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/PROGRESS.md#phase-d-fieldcore-fixture-acceptance)
 
-For each of SEN0591 and SEN0592, physical frame closure, FC06 echo origin and device behavior after a failed drain still need a bench observation with the identified sensor and backend.
+For each of SEN0591 and SEN0592, physical frame closure, FC06 echo origin and device behavior after a failed drain still need a bench observation with the identified sensor and backend. [SEN0591 bench plan](prompts/followup/F2-sen0591-bench-parity.md) · [Wire-level SEN0592 rows](prompts/followup/F3-shared-bus-bench.md)

@@ -6,7 +6,7 @@ using SEN059x::MeasurementKind;
 using SEN059x::RequestContext;
 using SEN059x::Setting;
 
-// Register values from OPERATIONS.csv and the two SKU register tables.
+// Register values from operations.csv and the two SKU register tables.
 static_assert(static_cast<std::uint16_t>(MeasurementKind::ProcessedDistance) == 0x0100);
 static_assert(static_cast<std::uint16_t>(MeasurementKind::RealTimeDistance) == 0x0101);
 static_assert(static_cast<std::uint16_t>(MeasurementKind::Temperature) == 0x0102);

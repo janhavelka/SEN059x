@@ -32,8 +32,10 @@ per-byte timestamps or proof that a matching FC06 came from the device.
 A timed-out transfer keeps the bus reserved for a late-reply guard. A
 qualified late frame settles it earlier. Otherwise the bus settles after the
 guard on a quiet line, and the next request to that endpoint first sends an
-attribution marker. A partial send settles the same way. Only a TX drain
-that never completes keeps the bus unavailable. [Hardware ratings](reference/hardware.md) ·
+attribution marker. A partial send settles the same way. Before every
+transmission the owner also discards unsolicited bytes and waits for a
+quiet line within that request's deadline. Only a TX drain that never
+completes keeps the bus unavailable. [Hardware ratings](reference/hardware.md) ·
 [Late-reply guard and marker](reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
 ## Build the package consumers

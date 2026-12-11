@@ -45,7 +45,7 @@ struct WriteCase {
 constexpr WriteCase SET_ADDRESS{0x0200, 5, {0x01, 0x06, 0x02, 0x00, 0x00, 0x05, 0x48, 0x71}};
 constexpr WriteCase SET_BAUD{0x0201, 3, {0x01, 0x06, 0x02, 0x01, 0x00, 0x03, 0x99, 0xB3}};
 
-// The remaining words come from OPERATIONS.csv with independently computed CRCs.
+// The remaining words come from operations.csv with independently computed CRCs.
 constexpr WriteCase WRITES[] = {
     SET_ADDRESS,
     SET_BAUD,

@@ -28,7 +28,7 @@ python examples/python/sen059x_console.py --port COM7 --reconcile run.json --jso
 
 Klient se dotáže na `job status` a při známé původní generaci také na `result <op>`. Vyhodnotí pouze uložený výsledek se shodnou původní identitou. U zápisu ověří také způsob adresování, klíč a požadovanou hodnotu. V obnoveném výsledku uvádí pole `command` název příkazu z firmwaru a pole `data` jeho parametry a výsledek. Při restartu nebo přepsání výsledku zůstane účinek neznámý.
 
-Pro zrušení probíhající práce z Pythonu použij `job = client.wait(client.start("read realtime"), admission=True)`. Pokud má `job.op` a stále čeká na výsledek, `client.command(f"cancel {job.op}")` vrátí potvrzení řídicího příkazu a `client.wait(job)` vrátí výsledek původní operace. [Protokol konzole](../../docs/prompts/CLI_CONTRACT.md#machine-channel-for-the-host-runner)
+Pro zrušení probíhající práce z Pythonu použij `job = client.wait(client.start("read realtime"), admission=True)`. Pokud má `job.op` a stále čeká na výsledek, `client.command(f"cancel {job.op}")` vrátí potvrzení řídicího příkazu a `client.wait(job)` vrátí výsledek původní operace. [Protokol konzole](../../docs/cli-contract.md#machine-channel-for-the-host-runner)
 
 ## Offline kampaň obou konzolí
 
@@ -40,7 +40,7 @@ python test/native/run_fault_campaign.py
 
 Příkaz sestaví dva hostitelské programy a přehraje příkazy pro SEN0591 i SEN0592. Arduino používá stejnou aplikaci s identitou verze 3.3.12 a 3.3.11. Nativní aplikace ESP-IDF používá vlastní adaptér se simulovaným UART. Jednu část lze vybrat pomocí `--suite addressed`, `vendor`, `blocks` nebo `faults`.
 
-Výsledky jsou v `.pio/runner-host/campaign.jsonl`. Řádek `case` odkazuje na číslovaný `transcript` s příkazy, skutečným výstupem konzole a odeslanými rámci při každém kroku. Čísla kroků začínají jedničkou. Každý přepis uvádí hostitelský program, revizi zdrojů a stav pracovního stromu. Sestavení firmwaru a výsledky na fyzických senzorech se evidují zvlášť. [Profily a výsledky sestavení](../../docs/prompts/PROGRESS.md#24--three-profile-fault-campaign-baseline-phase-a)
+Výsledky jsou v `.pio/runner-host/campaign.jsonl`. Řádek `case` odkazuje na číslovaný `transcript` s příkazy, skutečným výstupem konzole a odeslanými rámci při každém kroku. Čísla kroků začínají jedničkou. Každý přepis uvádí hostitelský program, revizi zdrojů a stav pracovního stromu. Sestavení firmwaru a výsledky na fyzických senzorech se evidují zvlášť. [Profily sestavení](../../docs/versions.md) · [Ověřovací příkazy](../../docs/verification.md) · [Stav ověření](../../docs/prompts/PROGRESS.md)
 
 ## Jedna operace na připojeném senzoru
 

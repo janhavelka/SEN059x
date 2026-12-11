@@ -19,7 +19,7 @@ struct Transition {
   Bytes temperatureRequest, temperatureReply;
 };
 
-// DFRobot tables 1/2, Chinese examples 4-6 and OPERATIONS.csv. Extended-address
+// DFRobot tables 1/2, Chinese examples 4-6 and operations.csv. Extended-address
 // requests and their CRCs are independent synthetic cases at the policy boundaries.
 const Bytes TEMP_REQUEST{1, 3, 1, 2, 0, 1, 0x24, 0x36};
 const Bytes TEMP_REPLY{1, 3, 2, 1, 0x2C, 0xB8, 0x09};

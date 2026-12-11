@@ -1,8 +1,9 @@
 # Contributing to SEN059x
 
 SEN059x is in development for the DFRobot SEN0591 and SEN0592. Contributions
-can already improve the protocol references, captured frames, packaging and
-read-only bench examples. The [README](README.md) describes the current scope.
+can improve the protocol references, captured frames, the portable codec, the
+example bus owner and consoles, packaging and bench evidence. The
+[README](README.md) describes the current scope and the evidence per model.
 
 ## Protocol corrections
 
@@ -24,19 +25,23 @@ and documentation.
 ## Development checks
 
 Run the following commands from the repository root when changing the
-references, frame handling or probe. The offline checks use the Python
-standard library.
+references, documentation, frame handling or probe. The offline checks use
+the Python standard library. `check_docs.py` validates the documentation
+and its local links.
 
 ```sh
+python scripts/check_docs.py
 python -m unittest discover -s test -v
 python examples/python/sen059x_probe.py --self-test
 python scripts/fetch_originals.py --verify
 git diff --check
 ```
 
-For ESP32-S3 example changes, build with `pio run`. On Windows use the
-managed installation through `.\scripts\pio.cmd run`. For packaging and
-documentation changes, follow the checks in the [README](README.md).
+For C++ changes, build and run the native CTest suite. For ESP32-S3 example
+changes, build with `pio run`. On Windows use the managed installation
+through `.\scripts\pio.cmd run`. The [verification guide](docs/verification.md)
+lists the commands for each target and the [build profiles](docs/versions.md)
+give the pinned tool versions.
 
 For a version change, use `python scripts/generate_version.py set <version>`
 or edit `library.json` and run `python scripts/generate_version.py sync`.

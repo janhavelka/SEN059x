@@ -54,7 +54,7 @@ struct Example {
   double value;
 };
 
-// DFRobot examples 1-3, followed by the synthetic echo row from OPERATIONS.csv.
+// DFRobot examples 1-3, followed by the synthetic echo row from operations.csv.
 constexpr Example CASES[] = {
     {Kind::ProcessedDistance, {1, 3, 2, 2, 0xF2, 0x38, 0xA1}, 754, Unit::Millimetres, 754},
     {Kind::RealTimeDistance, {1, 3, 2, 2, 0xEF, 0xF8, 0xA8}, 751, Unit::Millimetres, 751},
