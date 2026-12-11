@@ -2,6 +2,11 @@
 from test_arduino_parity import BAUD_RATES
 from test_machine_protocol import Script, fixture_rows, read_reply, records, replay_row, request, rtu
 
+# The three contiguous configuration pairs. On the SEN0592 bench only the first word of a
+# configuration block was the requested register, so its console refuses them before TX.
+# The SEN0591 keeps them (unverified).
+SEN0592_REFUSED_CONFIG_BLOCKS = (0x0200, 0x0205, 0x0208)
+
 
 def report(emit, case, script, start, end, register, expected, actual):
     emit(case, script, start, end, register, expected, actual)
@@ -65,7 +70,10 @@ def refusals(profile, sku, suite, emit):
     script.reply(read_reply(1, 1))
     script.command("maintenance on isolated")
     if suite == "blocks":
-        for args in ("0x0101 3", "0xffff 2", "0x0100 0", "0x0100 126"):
+        spans = ["0x0101 3", "0xffff 2", "0x0100 0", "0x0100 126"]
+        if sku == "SEN0592":
+            spans += [f"0x{reg:04x} 2" for reg in SEN0592_REFUSED_CONFIG_BLOCKS]
+        for args in spans:
             refuse("readregs " + args, int(args.split()[0], 0), "INVALID_CONFIG")
         for addr in (0, 255):
             refuse(f"useaddr {addr}", None, "INVALID_CONFIG")
@@ -215,13 +223,14 @@ def run_cases(profile, sku, suite, emit):
         refusals(profile, sku, suite, emit)
     elif suite == "blocks":
         readable = {int(row["register"], 0) for row in rows if row["function"] == "FC03"}
+        refused = SEN0592_REFUSED_CONFIG_BLOCKS if sku == "SEN0592" else ()
         for reg in sorted(readable):
             count = 1
-            while reg + count - 1 in readable:
+            while reg + count - 1 in readable and not (count > 1 and reg in refused):
                 raw_span(profile, sku, reg, count, "OK", emit)
                 count += 1
         raw_span(profile, sku, 0x0100, 3, "TIMEOUT", emit)
-        raw_span(profile, sku, 0x0205, 2, "EXCEPTION", emit)
+        raw_span(profile, sku, 0x0205, 1 if refused else 2, "EXCEPTION", emit)
         refusals(profile, sku, suite, emit)
     else:
         raise ValueError(f"Unknown operation suite {suite}")

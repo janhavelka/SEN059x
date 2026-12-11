@@ -9,6 +9,10 @@
 
 namespace SEN059x::example {
 
+// Device allowance after a vendor FC06 to 0xFF before the send settles. A SEN0592 bench run
+// (2026-12-11) acknowledged such writes about 13 ms after TX, from its unicast address.
+inline constexpr std::uint32_t VENDOR_REPLY_ALLOWANCE_US = 50000;
+
 // Evidence for one bounded UART read. total includes any bytes consumed but dropped because
 // the destination was full. An overrun with unknown loss sets overflow, even with total == 0.
 struct RxBatch {
@@ -81,8 +85,14 @@ struct ExchangeResult {
   std::size_t wordCount = 0;
   // Send-only cleanup retains the first rxAccessible unsolicited bytes (bounded by this
   // array and caller capacity). rxTotal counts all observed bytes, origin describes the prefix
-  // and subsequent bytes together. No byte from this stream confirms a device response.
+  // and subsequent bytes together. No byte from this stream confirms the write's effect.
   std::array<std::uint8_t, 11> vendorRx{};
+  // Diagnostic only: unicast address of one closed, gap-free, device-origin, CRC-valid 8-byte
+  // FC06 echo of the vendor send's register and value. It does not verify the setting.
+  std::optional<std::uint8_t> vendorResponder;
+  // Unsolicited bytes discarded before TX while waiting for a quiet line at this request's
+  // rate. They are never attributed to this or any other request.
+  std::size_t discardedBeforeTx = 0;
 };
 
 class Exchange {
@@ -95,13 +105,15 @@ class Exchange {
   Exchange& operator=(const Exchange&) = delete;
 
   // Admit one already authorized exchange on a settled bus, with the UART set to request.baud
-  // and DE in receive. Use exchangeTiming() to budget the absolute deadline, including an
-  // explicit device allowance for a block diagnostic or setting access. Bind the health
-  // record and optional measurement cache to the selected SKU/endpoint and keep them exclusive
-  // through done(). A vendor FC06 settles after local drain and an empty RX check following
-  // t3.5 of silence. Its incidental RX is retained on the result. Service an admitted exchange
-  // through completion before destroying it.
-  // The caller settles late traffic before reuse and recovers a failed drain.
+  // and DE in receive. Before asserting DE it discards unsolicited RX and waits for one RTU
+  // closure of silence at this rate, within the deadline. Use exchangeTiming() to budget the
+  // absolute deadline, including an explicit device allowance for a block diagnostic or setting
+  // access. Bind the health record and optional measurement cache to the selected SKU/endpoint and
+  // keep them exclusive through done(). A vendor FC06 listens after local drain for
+  // VENDOR_REPLY_ALLOWANCE_US plus one 8-byte reply time, then settles after t3.5 of silence.
+  // Budget that window and closure in its deadline. Its incidental RX is retained on the result.
+  // Service an admitted exchange through completion before destroying it. The caller settles late
+  // traffic before reuse and recovers a failed drain.
   Status begin(ExchangeRequest request, DeviceHealth& health, MeasurementCache* cache = nullptr);
 
   // Call on UART events or by the returned absolute wake time in microseconds. A progress step
@@ -114,11 +126,13 @@ class Exchange {
   const ExchangeResult& result() const { return result_; }  // Retained until next admission.
 
  private:
-  enum class Phase { Idle, Send, Drain, Receive, SettleVendor, Done };
+  enum class Phase { Idle, PreSend, Send, Drain, Receive, SettleVendor, Done };
   std::uint64_t receive(std::uint64_t readStart);
   void parse(std::uint64_t now);
   void finish(Status status, std::uint64_t now, bool attributable = true);
   std::uint64_t nextWake(std::uint64_t now) const;
+  void qualifyVendorReply();
+  std::optional<std::uint64_t> awaitQuietLine(std::uint64_t deadline);
 
   ExchangePort& port_;
   std::uint8_t* rx_;
@@ -132,6 +146,8 @@ class Exchange {
   SampleRequest sample_;
   std::uint32_t interCharacterUs_ = 0;
   std::uint32_t closureUs_ = 0;
+  std::uint64_t listenUntilUs_ = 0;                 // Vendor reply window end, from DE release.
+  std::optional<std::uint64_t> preSendActivityUs_;  // Last unsolicited RX seen before TX.
   bool ignoredFrame_ = false;
 };
 

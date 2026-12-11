@@ -80,6 +80,8 @@ class SimulatedPort : public SchedulerPort {
     if (bytes[0] == 255 || bytes[1] != 3 || bytes[4] != 0 || bytes[5] == 0 || bytes[5] > 3) {
       return length;
     }
+    // Contiguous words: a SEN0591 configuration block is unverified, and the SEN0592 builder
+    // refuses configuration blocks before TX, so this reply never models the SEN0592 bench.
     reply_[0] = address_;
     reply_[1] = 3;
     reply_[2] = 2 * bytes[5];

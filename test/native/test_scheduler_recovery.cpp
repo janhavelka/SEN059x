@@ -100,6 +100,224 @@ void timeoutThenTemperature(DeviceModel model) {
   CHECK(f.owner.stats().retryCount == 0 && f.owner.physicalAttempts() == 3);
 }
 
+// Real-time plus temperature (the DFRobot SEN0754 sample frame) and processed through
+// temperature, at address 1. Replies: 751 mm and 25.0 C, then 751/751 mm and 25.0 C.
+const Bytes MARKER_REQUEST{1, 3, 1, 1, 0, 2, 0x94, 0x37};
+const Bytes MARKER_REPLY{1, 3, 4, 2, 0xEF, 0, 0xFA, 0x4A, 0x3D};
+const Bytes WIDE_MARKER_REQUEST{1, 3, 1, 0, 0, 3, 0x04, 0x37};
+const Bytes WIDE_MARKER_REPLY{1, 3, 6, 2, 0xEF, 2, 0xEF, 0, 0xFA, 0x45, 0x4E};
+
+void silentTimeoutMarker(DeviceModel model) {
+  Fixture f(model);
+  const auto distance = f.submit(0, DISTANCE, 80, 1, 160000);
+  f.send(0, DISTANCE_REQUEST);
+  f.drain(695);
+  f.poll(160000);
+  f.take(distance, 80, 1, Err::TIMEOUT);
+  // Guard: the 140 ms table 1 maximum, the 7-byte reply and one closure after the timeout.
+  constexpr std::uint64_t GUARD_END = 160000 + 140000 + 608 + 1750;
+  CHECK(f.owner.guardUntilUs() == GUARD_END && !f.owner.settled());
+  const auto temperature = f.submit(0, TEMPERATURE, 81, 1, 900000);
+  const auto peer = f.submit(1, DISTANCE, 82, 1, 900000);
+  f.port.deliver({0x55});  // Noise inside the guard is discarded and never attributed.
+  f.poll(200000);
+  CHECK(f.owner.counters().discardedBytes == 1 && f.port.writes.size() == 1);
+  f.poll(GUARD_END - 1);
+  CHECK(!f.owner.settled() && f.port.writes.size() == 1);
+
+  // After the guard the wire settles on a quiet line. The peer needs no marker.
+  f.send(GUARD_END, PEER_REQUEST);
+  CHECK(f.owner.quarantined({1, 115200}) && f.owner.counters().settlements == 1);
+  f.drain(GUARD_END + 695);
+  f.reply(GUARD_END + 10000, PEER_REPLY);
+  f.take(peer, 82, 1, Err::OK);
+
+  // The old reply arriving between settlement and dispatch is discarded by the idle check,
+  // and dispatch waits for one closure of silence.
+  f.port.deliver(LATE_DISTANCE);
+  f.poll(GUARD_END + 20000);
+  CHECK(f.port.writes.size() == 2 && f.port.pending.empty());
+  constexpr std::uint64_t MARKER_START = GUARD_END + 21750;
+  f.send(MARKER_START, MARKER_REQUEST);
+  CHECK(f.owner.counters().markers == 1);
+  f.drain(MARKER_START + 695);
+  // The old 7-byte reply arrives during the 9-byte marker: no attribution, no temperature.
+  f.reply(MARKER_START + 10000, LATE_DISTANCE);
+  const auto unresolved = f.take(temperature, 81, 1, Err::LINK_LOST);
+  CHECK(unresolved.attempts == 0 && unresolved.exchange.txAccepted == 0);
+  CHECK(unresolved.measurement.quality == MeasurementQuality::Unobserved);
+  CHECK(f.sample(0, TEMPERATURE).raw.freshness == Freshness::NeverSampled);
+  CHECK(f.sample(0, DISTANCE).raw.freshness == Freshness::NeverSampled);
+  CHECK(f.owner.quarantined({1, 115200}) && f.owner.counters().markerFailures == 1);
+  CHECK(f.owner.counters().discardedBytes == 8);  // Noise plus the stale reply before TX.
+  CHECK(f.owner.health(0).totalSuccess == 0 && f.owner.health(0).totalFailures == 1);
+  CHECK(!f.owner.settled() && f.owner.guardUntilUs());
+
+  // A wider marker avoids both lengths at risk. Its answer clears the quarantine.
+  const auto markerGuardEnd = *f.owner.guardUntilUs();
+  const auto retry = f.submit(0, TEMPERATURE, 83, 1, markerGuardEnd + 2000000);
+  f.send(markerGuardEnd, WIDE_MARKER_REQUEST);
+  f.drain(markerGuardEnd + 695);
+  CHECK(f.port.writes.size() == 4);
+  f.reply(markerGuardEnd + 700000, WIDE_MARKER_REPLY);
+  CHECK(!f.owner.quarantined({1, 115200}) && f.port.writes.size() == 4);
+  f.send(markerGuardEnd + 700000, TEMP_REQUEST);
+  CHECK(f.sample(0, DISTANCE).raw.freshness == Freshness::NeverSampled);
+  f.drain(markerGuardEnd + 700695);
+  f.reply(markerGuardEnd + 800000, TEMP_25_C);
+  const auto result = f.take(retry, 83, 1, Err::OK);
+  CHECK(result.attempts == 1 && f.sample(0, TEMPERATURE).usable.measurement.value == 25);
+  CHECK(f.owner.health(0).totalSuccess == 1 && f.owner.counters().markers == 2);
+  CHECK(f.owner.physicalAttempts() == 5 && f.owner.settled());
+}
+
+// Retire a silent real-time read on binding 0 and settle it after its guard.
+std::uint64_t silentDistance(Fixture& f, std::uint64_t id) {
+  const auto start = f.port.time;
+  const auto ticket = f.submit(0, DISTANCE, id, 1, start + 160000);
+  f.send(start, DISTANCE_REQUEST);
+  f.drain(start + 695);
+  f.poll(start + 160000);
+  f.take(ticket, id, 1, Err::TIMEOUT);
+  const auto guardEnd = *f.owner.guardUntilUs();
+  f.poll(guardEnd);
+  CHECK(f.owner.settled() && f.owner.quarantined({1, 115200}));
+  return guardEnd;
+}
+
+// A marker that stays silent ends the waiting request unresolved and settles after its guard.
+void silentMarker(Fixture& f, std::uint64_t id, const Bytes& marker) {
+  const auto start = f.port.time;
+  const auto ticket = f.submit(0, TEMPERATURE, id, 1, start + 3000000);
+  f.send(start, marker);
+  f.drain(start + 695);
+  while (f.owner.activity().phase == OwnerPhase::Active) {
+    f.poll(f.port.time + 1000);
+  }
+  const auto result = f.take(ticket, id, 1, Err::LINK_LOST);
+  CHECK(result.attempts == 0 && result.exchange.txAccepted == 0);
+  f.poll(*f.owner.guardUntilUs());
+  CHECK(f.owner.settled() && f.owner.quarantined({1, 115200}));
+}
+
+// The caller only follows returned wakes: no RX, no recover(). The retired wire still
+// settles after its guard and the queued peer completes before its deadline.
+void wakeDrivenSettlement() {
+  Fixture f;
+  const auto distance = f.submit(0, DISTANCE, 100, 1, 160000);
+  const auto peer = f.submit(1, DISTANCE, 101, 1, 400000);
+  f.send(0, DISTANCE_REQUEST);
+  auto wake = f.poll(695);
+  for (unsigned i = 0; i < 10000 && f.port.writes.size() < 2; ++i) {
+    CHECK(wake != UINT64_MAX);
+    wake = f.poll(std::max(wake, f.port.time));
+  }
+  CHECK(f.port.writes.size() == 2 && f.port.writes.back() == PEER_REQUEST);
+  CHECK(f.port.time >= 160000 + 142358 && f.port.time < 160000 + 142358 + 2000);
+  f.take(distance, 100, 1, Err::TIMEOUT);
+  f.drain(f.port.time + 695);
+  f.reply(f.port.time + 10000, PEER_REPLY);
+  f.take(peer, 101, 1, Err::OK);
+}
+
+// A late exception has no reply length, so it cannot stand in for a retired marker's reply.
+void exceptionCannotClearMarker() {
+  Fixture f;
+  silentDistance(f, 110);
+  const auto start = f.port.time;
+  const auto ticket = f.submit(0, TEMPERATURE, 111, 1, start + 3000000);
+  f.send(start, MARKER_REQUEST);
+  f.drain(start + 695);
+  while (f.owner.activity().phase == OwnerPhase::Active) {
+    f.poll(f.port.time + 1000);
+  }
+  f.take(ticket, 111, 1, Err::LINK_LOST);
+  CHECK(!f.owner.settled() && f.owner.guardUntilUs());
+  f.port.deliver(LATE_EXCEPTION);
+  CHECK(!f.owner.recover() && f.owner.quarantined({1, 115200}));
+  f.poll(*f.owner.guardUntilUs());
+  CHECK(f.owner.settled() && f.owner.quarantined({1, 115200}));
+  CHECK(f.sample(0, TEMPERATURE).raw.freshness == Freshness::NeverSampled);
+}
+
+// After 7-, 9- and 11-byte failures no marker can be told apart, so requests end
+// unresolved without TX. The entry expires LATE_REPLY_HORIZON_US after the last failure.
+void markerShapesExhausted() {
+  Fixture f;
+  silentDistance(f, 120);
+  silentMarker(f, 121, MARKER_REQUEST);
+  silentMarker(f, 122, WIDE_MARKER_REQUEST);
+  const auto lastSettled = f.port.time;
+  const auto writes = f.port.writes.size();
+  const auto ticket = f.submit(0, TEMPERATURE, 123, 1, lastSettled + 3000000);
+  f.poll(lastSettled + 1000);
+  const auto blocked = f.take(ticket, 123, 1, Err::LINK_LOST);
+  CHECK(blocked.attempts == 0 && f.port.writes.size() == writes && f.owner.settled());
+  CHECK(f.owner.attributionBudgetUs(0) == 0);
+  f.poll(lastSettled + LATE_REPLY_HORIZON_US - 1);
+  CHECK(f.owner.quarantined({1, 115200}));
+  f.poll(lastSettled + LATE_REPLY_HORIZON_US);
+  CHECK(!f.owner.quarantined({1, 115200}));
+  const auto fresh = f.submit(0, TEMPERATURE, 124, 1, f.port.time + 200000);
+  f.send(f.port.time, TEMP_REQUEST);  // Past the horizon the request goes out directly.
+  f.drain(f.port.time + 695);
+  f.reply(f.port.time + 10000, TEMP_25_C);
+  f.take(fresh, 124, 1, Err::OK);
+}
+
+// A full table of live entries keeps the next retired wire reserved instead of evicting
+// unresolved evidence. It settles once the oldest entry passes the horizon.
+void quarantineCapacity() {
+  Timeline t;
+  std::uint64_t firstSettled = 0;
+  for (std::size_t i = 0; i <= Scheduler::QUARANTINE; ++i) {
+    const auto address = static_cast<std::uint8_t>(10 + i);
+    CHECK(t.owner.bind(0, DeviceModel::SEN0591, address, 115200));
+    const auto start = t.port.time;
+    const auto ticket = t.submit(0, TEMPERATURE, 130 + i, 1, start + 160000);
+    t.poll(start);
+    CHECK(t.port.writes.size() == i + 1 && t.port.writes.back()[0] == address);
+    t.drain(start + 695);
+    t.poll(start + 160000);
+    ScheduledResult result;
+    CHECK(t.owner.take(ticket, result) && result.status.code == Err::TIMEOUT);
+    t.poll(*t.owner.guardUntilUs());
+    if (i == 0) {
+      firstSettled = t.port.time;
+    }
+    CHECK(t.owner.settled() == (i < Scheduler::QUARANTINE));
+  }
+  CHECK(!t.owner.quarantined({10 + Scheduler::QUARANTINE, 115200}) &&
+        t.owner.quarantined({10, 115200}));
+  t.poll(firstSettled + LATE_REPLY_HORIZON_US);
+  CHECK(t.owner.settled() && !t.owner.quarantined({10, 115200}));
+  CHECK(t.owner.quarantined({10 + Scheduler::QUARANTINE, 115200}));
+}
+
+// The marker never outlives the waiting ticket: a short deadline ends both together.
+void markerBoundedByDeadline() {
+  Fixture f;
+  silentDistance(f, 140);
+  const auto start = f.port.time;
+  const auto ticket = f.submit(0, TEMPERATURE, 141, 1, start + 50000);
+  f.send(start, MARKER_REQUEST);
+  f.drain(start + 695);
+  f.poll(start + 49999);
+  CHECK(f.owner.activity().phase == OwnerPhase::Active);
+  f.poll(start + 50000);
+  const auto result = f.take(ticket, 141, 1, Err::LINK_LOST);
+  CHECK(result.completedUs == start + 50000 && f.port.writes.size() == 2);
+}
+
+// Confirmed isolation after the wire already settled retires the endpoint's quarantine.
+void isolationAfterSettlement() {
+  Fixture f;
+  silentDistance(f, 150);
+  CHECK(f.owner.recoverIsolated() && f.owner.quarantined({1, 115200}));
+  f.port.isolationVerified = true;
+  CHECK(f.owner.recoverIsolated() && !f.owner.quarantined({1, 115200}));
+}
+
 void cancelDuringDrainAndRebind() {
   Fixture f;
   const auto oldGeneration = f.sample(0, DISTANCE).bindingGeneration;
@@ -120,10 +338,12 @@ void cancelDuringDrainAndRebind() {
   f.port.time = 695;
   f.port.drained = true;
   CHECK(!f.owner.recover() && !f.port.transmitting);
-  f.poll(160000);
+  // The guard starts at the drain: 140 ms SEN0591 maximum, 7-byte reply and one closure.
+  CHECK(f.owner.guardUntilUs() == 695u + 140000u + 608u + 1750u);
+  f.poll(143000);
   CHECK(f.port.writes.size() == 1 && !f.owner.settled());
   f.port.deliver(LATE_DISTANCE);
-  CHECK(f.owner.recover());
+  CHECK(f.owner.recover() && f.owner.quarantine()[0] == std::nullopt);
   CHECK(f.owner.health(0).totalSuccess == 0 && f.owner.health(0).totalFailures == 0);
   CHECK(f.sample(0, DISTANCE).raw.freshness == Freshness::NeverSampled);
   CHECK(f.sample(0, TEMPERATURE).usable.freshness == Freshness::NeverSampled);
@@ -208,12 +428,13 @@ void shortWriteRequiresIsolation() {
   const auto failed = f.take(shortTx, 50, 1, Err::IO);
   CHECK(failed.attempts == 1 && failed.exchange.txAccepted == 3 && failed.exchange.txDrained);
   CHECK(!f.owner.recoverIsolated());
+  // A partial request has no attributable reply. Bytes inside the guard are discarded.
   f.port.deliver(LATE_DISTANCE);
-  CHECK(!f.owner.recover() && !f.owner.settled());
-  f.poll(150000);
+  CHECK(!f.owner.recover() && !f.owner.settled() && f.owner.counters().discardedBytes == 7);
+  f.poll(100000);
   CHECK(f.port.writes.size() == 1 && f.owner.health(0).totalFailures == 0);
   f.port.isolationVerified = true;
-  CHECK(f.owner.recoverIsolated() && f.owner.settled());
+  CHECK(f.owner.recoverIsolated() && f.owner.settled() && !f.owner.quarantined({1, 115200}));
   f.port.writeLimit = 8;
   f.send(151000, PEER_REQUEST);
   f.drain(151695);
@@ -269,8 +490,8 @@ void retireDuringReceive(bool reset) {
   CHECK(f.owner.bind(0, DeviceModel::SEN0592, 1, 115200));
   const auto next = f.submit(0, TEMPERATURE, 70, 2);
   // The old UART-ready callback arrives after the binding and operation have been replaced.
+  // It arrives inside the late-reply guard, so it settles the old request without publishing.
   f.port.deliver(reset ? LATE_EXCEPTION : LATE_DISTANCE);
-  f.poll(150000);
   CHECK(f.port.writes.size() == 1 && !f.owner.settled());
   CHECK(f.sample(0, TEMPERATURE).raw.freshness == Freshness::NeverSampled);
   CHECK(!f.owner.cancel(active) && f.owner.recover());
@@ -287,7 +508,14 @@ void retireDuringReceive(bool reset) {
 int main() {
   for (auto model : {DeviceModel::SEN0591, DeviceModel::SEN0592}) {
     timeoutThenTemperature(model);
+    silentTimeoutMarker(model);
   }
+  wakeDrivenSettlement();
+  exceptionCannotClearMarker();
+  markerShapesExhausted();
+  quarantineCapacity();
+  markerBoundedByDeadline();
+  isolationAfterSettlement();
   cancelDuringDrainAndRebind();
   separateFramesCannotPublish();
   retainedObservationAfterRebind();

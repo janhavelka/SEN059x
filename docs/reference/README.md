@@ -39,7 +39,9 @@ contains 30 originals, including three Modbus Organization PDFs. [Source invento
 The reviewed documents leave the no-echo return value, subzero temperature
 encoding, write persistence and baud-change acknowledgement speed open. A
 capture for the specific unit or a further manufacturer specification is needed
-before treating any of these as a device contract. [Measurement and configuration](measurement-and-configuration.md)
+before treating any of these as a device contract. One SEN0592 bench run has
+recorded the no-echo word, persistence and acknowledgement rate for that unit.
+The SEN0591 remains open. [Measurement and configuration](measurement-and-configuration.md) · [SEN0592 bench evidence](measurement-and-configuration.md#sen0592-bench-evidence)
 
 ## Offline use
 

@@ -66,6 +66,7 @@ struct Port : ExchangePort {
   std::uint64_t readDurationUs = 0;
   bool transmitting = false;
   bool allowForegroundClosure = true;
+  bool idleBeforeTx = true;  // A settled line reports its closure until the first TX.
   bool drained = false;
   Status drainStatus;
   std::size_t writeLimit = 8;
@@ -77,6 +78,7 @@ struct Port : ExchangePort {
 
   std::uint64_t nowUs() const override { return time; }
   void setTransmit(bool enable) override {
+    idleBeforeTx = idleBeforeTx && !enable;
     transmitting = enable;
     directions.emplace_back(time, enable);
     time += enable ? directionSetupUs : directionReleaseUs;
@@ -109,6 +111,8 @@ struct Port : ExchangePort {
       out.wireFrameClosed = pending->wireClosed;
       out.overflow = pending->overrun;
       pending.reset();
+    } else {
+      out.wireFrameClosed = idleBeforeTx;
     }
     time += readDurationUs;
     return out;
@@ -306,6 +310,71 @@ void checkQueuedBatches() {
   f.terminal();
 }
 
+// Stale RX before a request is discarded and counted, and TX waits one closure of silence.
+// A line that never becomes quiet ends at the deadline without TX.
+void checkPreSendDiscard() {
+  Fixture f;
+  f.port.idleBeforeTx = false;  // Quiet comes from the foreground clock in this test.
+  f.port.time = 1000;
+  f.budget();
+  CHECK(f.exchange.begin(f.request, f.health, &f.cache));
+  f.port.pending = Delivery{{1, 3, 2, 1, 0x2C, 0xB8, 0x09}};
+  const auto wake = f.poll(1000);
+  CHECK(!f.port.transmitting && f.port.writes == 0 && wake == 1000 + 1750);
+  CHECK(f.exchange.result().discardedBeforeTx == 7 && f.exchange.result().txAccepted == 0);
+  f.poll(2749);
+  CHECK(f.port.writes == 0);
+  f.poll(2750);
+  CHECK(f.port.transmitting && f.port.writes == 1 && f.port.offered == REALTIME_REQUEST);
+
+  Fixture busy;
+  busy.port.idleBeforeTx = false;
+  busy.port.time = 1000;
+  busy.request.deadlineUs = 5000;
+  CHECK(busy.exchange.begin(busy.request, busy.health, &busy.cache));
+  for (std::uint64_t t = 1000; t < 5000; t += 500) {
+    busy.port.pending = Delivery{{0x55}};
+    busy.poll(t);
+  }
+  busy.poll(5000);
+  CHECK(busy.exchange.done() && busy.port.writes == 0);
+  CHECK(busy.exchange.result().status.code == Err::TIMEOUT);
+  CHECK(busy.exchange.result().txAccepted == 0 && busy.exchange.result().discardedBeforeTx == 8);
+  CHECK(busy.health.healthSnapshot().totalFailures == 0);
+}
+
+// Only one closed, device-origin, exact FC06 echo names a vendor responder. Two closed
+// fragments that join into a CRC-valid echo stay raw evidence only.
+void checkVendorResponder(bool split) {
+  Fixture f;
+  f.request.context = {
+      DeviceModel::SEN0592,          255, FunctionCode::WriteSingleRegister, 0x0206, 800,
+      AddressPolicy::DFRobotIsolated};
+  f.request.publishMeasurement = false;
+  f.request.scope = WriteScope::VendorSendOnly;
+  f.request.deadlineUs = f.port.time + 100000;
+  f.send({255, 6, 2, 6, 3, 0x20, 0x7C, 0x85});
+  f.drain(FAST.drain);
+  const Bytes echo{5, 6, 2, 6, 3, 0x20, 0x68, 0xDF};  // SEN0592 bench capture, address 5.
+  if (split) {
+    Delivery first{{echo.begin(), echo.begin() + 4}};
+    first.wireClosed = true;
+    f.deliver(FAST.drain + 13000, first);
+    Delivery second{{echo.begin() + 4, echo.end()}};
+    second.wireClosed = true;
+    f.deliver(FAST.drain + 15000, second);
+  } else {
+    Delivery whole{echo};
+    whole.wireClosed = true;
+    f.deliver(FAST.drain + 13000, whole);
+  }
+  f.poll(FAST.drain + 60000);
+  const auto& r = f.exchange.result();
+  CHECK(f.exchange.done() && r.status.ok() && r.rxTotal == 8);
+  CHECK(r.vendorResponder == (split ? std::nullopt : std::optional<std::uint8_t>{5}));
+  CHECK(r.wireGapError == split);
+}
+
 void checkBusyReceiver(bool vendor) {
   Fixture f;
   f.port.allowForegroundClosure = false;
@@ -376,7 +445,8 @@ void checkTxFailures() {
   partial.send(REALTIME_REQUEST);
   partial.drain(FAST.drain);
   CHECK(partial.exchange.done() && partial.exchange.result().status.code == Err::IO);
-  CHECK(partial.exchange.result().txAccepted == 3 && partial.port.reads == 0);
+  // One pre-send idle check; nothing is received after a partial request.
+  CHECK(partial.exchange.result().txAccepted == 3 && partial.port.reads == 1);
   CHECK(partial.health.healthSnapshot().totalSuccess == 0);
   partial.terminal();
 
@@ -387,7 +457,7 @@ void checkTxFailures() {
   stuck.poll(FAST.deadline);
   CHECK(stuck.exchange.done() && stuck.port.transmitting && !stuck.exchange.result().txDrained);
   CHECK(stuck.exchange.result().txAccepted == 8 && !stuck.exchange.result().status);
-  CHECK(stuck.port.reads == 0 && stuck.health.healthSnapshot().totalSuccess == 0);
+  CHECK(stuck.port.reads == 1 && stuck.health.healthSnapshot().totalSuccess == 0);
   CHECK(stuck.health.healthSnapshot().totalFailures == 0);
   CHECK(stuck.exchange.begin(stuck.request, stuck.health, &stuck.cache).code == Err::BUS_BUSY);
   stuck.terminal();
@@ -397,7 +467,7 @@ void checkTxFailures() {
   failed.port.drainStatus = {Err::IO, -33, "UART drain error"};
   failed.poll(FAST.drain);
   CHECK(failed.exchange.done() && failed.exchange.result().status.detail == -33);
-  CHECK(!failed.exchange.result().txDrained && failed.port.transmitting && failed.port.reads == 0);
+  CHECK(!failed.exchange.result().txDrained && failed.port.transmitting && failed.port.reads == 1);
   CHECK(failed.health.healthSnapshot().totalFailures == 0);
   failed.terminal();
 
@@ -408,7 +478,7 @@ void checkTxFailures() {
   late.poll(FAST.deadline - 1);
   const auto& r = late.exchange.result();
   CHECK(late.exchange.done() && r.status.code == Err::TIMEOUT && r.txDrained);
-  CHECK(r.completedUs == FAST.deadline + 1 && !late.port.transmitting && late.port.reads == 0);
+  CHECK(r.completedUs == FAST.deadline + 1 && !late.port.transmitting && late.port.reads == 1);
   CHECK(late.health.healthSnapshot().totalFailures == 0);
   late.terminal();
 }
@@ -651,6 +721,9 @@ int main() {
   checkExtraBytes(16, REALTIME_REPLY);
   checkProcessed();
   checkPollAcrossClosure();
+  checkPreSendDiscard();
+  checkVendorResponder(false);
+  checkVendorResponder(true);
   checkBusyReceiver(false);
   checkBusyReceiver(true);
   checkQueuedBatches();

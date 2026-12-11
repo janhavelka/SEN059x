@@ -63,7 +63,7 @@ def port_failure(executable, model, machine, show):
         assert b"IO detail -311" in script.output[failed] and b"751 mm" in script.output[done]
 
 
-def raw_read(executable, model, machine, start, words, frame, code, show):
+def raw_read(executable, model, machine, start, words, frame, code, show, refused="0x0101 3"):
     # Use the passive machine projections to inspect every cache even for a human command.
     script = Script(executable, True, model)
     script.command("read temperature")
@@ -72,8 +72,8 @@ def raw_read(executable, model, machine, start, words, frame, code, show):
     script.reply(read_reply(1, 100))
     before = script.command("latest")
     settings = script.command("settings")
-    invalid = (script.command("readregs 0x0101 3") if machine
-               else script.step(">readregs 0x0101 3"))
+    invalid = (script.command(f"readregs {refused}") if machine
+               else script.step(f">readregs {refused}"))
     command = f"readregs 0x{start:04x} {len(words)}"
     live = script.command(command) if machine else script.step(">" + command)
     budget = 1035 if start == 0x0100 else 105
@@ -160,11 +160,19 @@ def main():
                     conditional_write(args.fixture, model, machine, *case, reject, args.transcript)
             words = [754, 751, 305]
             block = read_reply(1, *words)
+            exception = rtu(bytes([1, 0x83, 2]))
+            # The SEN0592 refuses configuration blocks before TX: on the bench only the first
+            # word was the requested register. The SEN0591 keeps them (unverified).
+            refused = "0x0101 3" if model == "SEN0591" else "0x0205 2"
             for frame, code in ((block, "OK"), (read_reply(1, 754, 751), "FRAME_ERROR"),
-                                (block + b"\x00", "FRAME_ERROR"), (b"", "TIMEOUT")):
-                raw_read(args.fixture, model, machine, 0x0100, words, frame, code, args.transcript)
-            for frame, code in ((read_reply(1, 1, 750), "OK"), (rtu(bytes([1, 0x83, 2])), "EXCEPTION")):
-                raw_read(args.fixture, model, machine, 0x0205, [1, 750], frame, code, args.transcript)
+                                (block + b"\x00", "FRAME_ERROR"), (exception, "EXCEPTION"),
+                                (b"", "TIMEOUT")):
+                raw_read(args.fixture, model, machine, 0x0100, words, frame, code, args.transcript,
+                         refused)
+            if model == "SEN0591":
+                for frame, code in ((read_reply(1, 1, 750), "OK"), (exception, "EXCEPTION")):
+                    raw_read(args.fixture, model, machine, 0x0205, [1, 750], frame, code,
+                             args.transcript)
         print(f"{model} IDF monitor passed 20 addressed and 8 isolated operations per renderer, "
               "endpoint changes, rejected writes, port failure and raw diagnostics.")
 

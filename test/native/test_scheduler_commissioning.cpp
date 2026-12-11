@@ -100,11 +100,16 @@ void seed(Timeline& t, DeviceModel model, const Transition& entry,
   CHECK(result.settingObservation->value.rawWord == entry.oldWord && t.owner.endpointTrusted(0));
 }
 
+// A rate change holds the wire for BAUD_SWITCH_HOLDOFF_US between its ACK and readback.
+std::uint64_t holdoff(const Transition& entry) {
+  return entry.from.bps != entry.to.bps ? BAUD_SWITCH_HOLDOFF_US : 0;
+}
+
 std::uint64_t confirm(Timeline& t, const Transition& entry) {
   std::uint64_t ticket = 0;
   CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
-  CHECK(t.owner.submitWrite(0, entry.setting, entry.desired, SESSION, 91, 2, t.port.time + 100000,
-                            ticket));
+  CHECK(t.owner.submitWrite(0, entry.setting, entry.desired, SESSION, 91, 2,
+                            t.port.time + 100000 + holdoff(entry), ticket));
   return ticket;
 }
 
@@ -154,22 +159,29 @@ void changeEndpoint(DeviceModel model, const Transition& entry, AddressPolicy po
   CHECK(t.port.writes.size() == 2 && t.port.reads == 2);
   std::uint64_t ticket = 0;
   // Static rejection preserved this grant.
-  CHECK(
-      t.owner.submitWrite(0, entry.setting, entry.desired, SESSION, 91, 2, start + 100000, ticket));
+  const auto hold = holdoff(entry);
+  CHECK(t.owner.submitWrite(0, entry.setting, entry.desired, SESSION, 91, 2, start + 100000 + hold,
+                            ticket));
   CHECK(t.owner.bind(2, otherModel(model), entry.to.address, entry.to.bps, policy).code ==
         Err::BUS_BUSY);
-  const auto queued = t.submit(0, MeasurementKind::Temperature, 97, 0, start + 100000);
+  const auto queued = t.submit(0, MeasurementKind::Temperature, 97, 0, start + 100000 + hold);
   t.send(start, entry.write, entry.from.bps);
   historical(t, entry, 20);
   t.drain(start + 1000);
   t.reply(start + 5000, entry.write);  // The simulated device ACKs on the old link.
   historical(t, entry, 20);
-  t.send(start + 5000, entry.verification, entry.to.bps);
-  t.drain(start + 15000);
+  if (hold) {
+    // DE stays in receive on the old rate until the holdoff ends.
+    t.poll(start + 5000 + hold - 1);
+    CHECK(t.port.writes.size() == 3 && !t.port.transmitting && t.port.baud == entry.from.bps);
+    CHECK(!t.owner.settled() && t.owner.activity().phase == OwnerPhase::Active);
+  }
+  t.send(start + 5000 + hold, entry.verification, entry.to.bps);
+  t.drain(start + 15000 + hold);
   // A maintenance declaration made while this endpoint is still unconfirmed cannot authorize
   // a later write after readback identifies the responding endpoint.
   CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
-  t.reply(start + 25000, entry.newReply);
+  t.reply(start + 25000 + hold, entry.newReply);
   CHECK(t.owner.endpointTrusted(0));
   const auto current = t.owner.endpoint(0);
   CHECK(current && current->address == entry.to.address && current->bps == entry.to.bps);
@@ -178,7 +190,7 @@ void changeEndpoint(DeviceModel model, const Transition& entry, AddressPolicy po
   CHECK(now.trusted && now.observed && now.observed->value.rawWord == entry.desired.word);
   CHECK(now.observed->endpoint.address == entry.to.address &&
         now.observed->endpoint.bps == entry.to.bps);
-  CHECK(now.observed->completedMs == 65 && t.owner.settled());
+  CHECK(now.observed->completedMs == 65 + hold / 1000 && t.owner.settled());
   t.poll(t.port.time);
   const auto stale = t.collect(queued);
   CHECK(stale.status.code == Err::ABORTED && stale.attempts == 0);
@@ -207,7 +219,8 @@ void changeEndpoint(DeviceModel model, const Transition& entry, AddressPolicy po
   CHECK(op.tx == TxProgress::Complete && op.txStatus && op.txStatus->ok());
   CHECK(op.ackStatus && op.ackStatus->ok() && op.ackOrigin == AckOrigin::Device);
   CHECK(op.verified && op.primary && op.primary->ok() && op.cleanup && op.cleanup->ok());
-  CHECK(op.readStatus && op.readStatus->ok() && op.readback && op.readback->completedMs == 65);
+  CHECK(op.readStatus && op.readStatus->ok() && op.readback &&
+        op.readback->completedMs == 65 + hold / 1000);
   CHECK(op.readback->value.rawWord == entry.desired.word &&
         op.readback->value.setting == entry.setting);
 }
@@ -263,9 +276,9 @@ void mismatch(DeviceModel model) {
   t.send(20000, BAUD.write);
   t.drain(21000);
   t.reply(25000, BAUD.write);
-  t.send(25000, BAUD.verification, 9600);
-  t.drain(35000);
-  t.reply(55000, BAUD.oldReply);  // Device answers at 9600 but reports code 9.
+  t.send(125000, BAUD.verification, 9600);
+  t.drain(135000);
+  t.reply(155000, BAUD.oldReply);  // Device answers at 9600 but reports code 9.
   const auto result = t.collect(ticket);
   CHECK(result.status.code == Err::CONFIG_MISMATCH && result.status.detail == 9 && result.write);
   const auto& op = *result.write;
@@ -273,7 +286,7 @@ void mismatch(DeviceModel model) {
   CHECK(op.primary && op.primary->code == Err::CONFIG_MISMATCH && op.cleanup && op.cleanup->ok());
   CHECK(op.readback->endpoint.bps == 9600 && op.readback->value.rawWord == 9);
   const auto observed = t.owner.settingSnapshot(0, Setting::Baud);
-  CHECK(observed.trusted && observed.observed && observed.observed->completedMs == 55);
+  CHECK(observed.trusted && observed.observed && observed.observed->completedMs == 155);
   CHECK(t.owner.endpointTrusted(0) && t.owner.settled() && t.port.writes.size() == 3);
 }
 
@@ -328,52 +341,171 @@ void silentNewBaud(DeviceModel model) {
   const auto ticket = confirm(t, BAUD);
   t.send(20000, BAUD.write);
   std::uint64_t peerTicket = 0;
-  CHECK(t.owner.submitSettingRead(1, Setting::Address, 92, 0, 250000, peerTicket));
+  CHECK(t.owner.submitSettingRead(1, Setting::Address, 92, 0, 350000, peerTicket));
   t.drain(21000);
   t.reply(25000, BAUD.write);
-  t.send(25000, BAUD.verification, 9600);
-  t.drain(35000);
-  t.poll(120000);
+  t.send(125000, BAUD.verification, 9600);
+  t.drain(135000);
+  t.poll(220000);
   historical(t, BAUD, 20);
+  // Guard: 50 ms setting allowance, a 7-byte reply and one closure, all at 9600 baud.
+  CHECK(t.owner.guardUntilUs() == 220000u + 50000u + 7292u + 3646u);
   CHECK(!t.owner.settled() && !t.owner.recover());
-  t.poll(150000);  // The peer still has time, but silence cannot settle the retired FC03.
+  t.poll(250000);  // The peer still has time, but the guard keeps the wire reserved.
   ScheduledResult pending;
   CHECK(!t.owner.take(peerTicket, pending));
   CHECK(!t.owner.settingSnapshot(1, Setting::Address).observed);
   CHECK(t.port.baud == 9600 && t.port.writes.size() == 3 && t.owner.physicalAttempts() == 3);
   CHECK(t.owner.stats().successCount == 1 && t.owner.stats().failCount == 1);
 
+  // A late attributable reply settles the wire but never confirms the setting.
   t.port.deliver(BAUD.newReply);
-  CHECK(t.owner.recover());
+  CHECK(t.owner.recover() && !t.owner.quarantined({1, 9600}));
   historical(t, BAUD, 20);
   CHECK(t.port.writes.size() == 3);
-  t.send(150000, {2, 3, 2, 0, 0, 1, 0x85, 0x81});
-  t.drain(151000);
-  t.reply(155000, {2, 3, 2, 0, 2, 0x7D, 0x85});
+  t.send(250000, {2, 3, 2, 0, 0, 1, 0x85, 0x81});
+  t.drain(251000);
+  t.reply(255000, {2, 3, 2, 0, 2, 0x7D, 0x85});
   const auto peer = t.collect(peerTicket);
   CHECK(peer.status && peer.attempts == 1 && peer.settingObservation);
   const auto& observation = *peer.settingObservation;
   CHECK(observation.value.model == otherModel(model) &&
         observation.value.setting == Setting::Address);
   CHECK(observation.value.rawWord == 2 && observation.endpoint.address == 2 &&
-        observation.endpoint.bps == 115200 && observation.completedMs == 155);
+        observation.endpoint.bps == 115200 && observation.completedMs == 255);
   CHECK(t.owner.endpointTrusted(1) && t.owner.health(1).totalSuccess == 1);
   historical(t, BAUD, 20);
 
   const auto result = t.collect(ticket);
   CHECK(result.status.code == Err::LINK_LOST && result.write && result.attempts == 2 &&
-        result.completedUs == 120000);
+        result.completedUs == 220000);
   const auto& op = *result.write;
   CHECK(op.tx == TxProgress::Complete && op.ackOrigin == AckOrigin::Device && op.ackStatus &&
         op.ackStatus->ok());
   CHECK(op.readStatus && op.readStatus->code == Err::TIMEOUT && !op.verified && !op.readback);
   CHECK(op.primary && op.primary->code == Err::LINK_LOST && op.cleanup &&
         op.cleanup->code == Err::BUS_BUSY);
-  t.poll(200000);
+  t.poll(300000);
   CHECK(t.owner.settled() && t.port.writes.size() == 4 && t.owner.physicalAttempts() == 4);
   const auto& stats = t.owner.stats();
   CHECK(stats.successCount == 2 && stats.failCount == 1 && stats.timeouts == 1 &&
         stats.retryCount == 0);
+}
+
+// Silence through the guard settles the wire and quarantines the new-rate endpoint. Only an
+// explicit addressed read at a candidate endpoint resolves trust, after the owner's marker.
+void silentNewBaudQuarantine(DeviceModel model) {
+  Timeline t;
+  seed(t, model, BAUD);
+  const auto ticket = confirm(t, BAUD);
+  t.send(20000, BAUD.write);
+  t.drain(21000);
+  t.reply(25000, BAUD.write);
+  t.send(125000, BAUD.verification, 9600);
+  t.drain(135000);
+  t.poll(220000);
+  const auto guardEnd = *t.owner.guardUntilUs();
+  t.poll(guardEnd);
+  CHECK(t.owner.settled() && t.owner.quarantined({1, 9600}) && !t.owner.quarantined({1, 115200}));
+  historical(t, BAUD, 20);
+  CHECK(t.collect(ticket).status.code == Err::LINK_LOST);
+  std::uint64_t read = 0;
+  CHECK(t.owner.submitSettingRead(0, BAUD.setting, 95, 0, guardEnd + 1000000, read, BAUD.to));
+  t.send(guardEnd + 1000, {1, 3, 1, 1, 0, 2, 0x94, 0x37}, 9600);  // Marker before the read.
+  historical(t, BAUD, 20);  // The marker itself is not setting evidence.
+  t.drain(guardEnd + 11000);
+  t.reply(guardEnd + 150000, {1, 3, 4, 2, 0xEF, 0, 0xFA, 0x4A, 0x3D});
+  CHECK(!t.owner.quarantined({1, 9600}));
+  historical(t, BAUD, 20);
+  t.send(guardEnd + 150000, BAUD.verification, 9600);
+  t.drain(guardEnd + 160000);
+  t.reply(guardEnd + 180000, BAUD.newReply);
+  const auto result = t.collect(read);
+  CHECK(result.status && result.attempts == 1 && result.settingObservation);
+  CHECK(t.owner.endpointTrusted(0) && !t.owner.possibleEndpoint(0));
+  CHECK(t.owner.health(0).totalFailures == 1 && t.owner.counters().markers == 1);
+}
+
+// Cancellation inside the holdoff ends the write once. The ACK was consumed, so the wire
+// settles at once, the readback never starts and the endpoint stays uncertain.
+void cancelDuringHoldoff(DeviceModel model) {
+  Timeline t;
+  seed(t, model, BAUD);
+  const auto ticket = confirm(t, BAUD);
+  t.send(20000, BAUD.write);
+  t.drain(21000);
+  t.reply(25000, BAUD.write);
+  t.poll(60000);
+  CHECK(!t.owner.settled() && t.port.writes.size() == 2);
+  CHECK(t.owner.cancel(ticket) && !t.owner.cancel(ticket));
+  CHECK(t.owner.settled() && t.port.baud == 115200 && !t.port.transmitting);
+  const auto result = t.collect(ticket);
+  CHECK(result.status.code == Err::ABORTED && result.write && result.attempts == 1);
+  CHECK(result.write->ackStatus && result.write->ackStatus->ok() && !result.write->readStatus &&
+        !result.write->readback && !result.write->verified);
+  historical(t, BAUD, 20);
+  t.poll(200000);
+  CHECK(t.port.writes.size() == 2 && !t.owner.quarantined({1, 9600}) &&
+        !t.owner.quarantined({1, 115200}));
+}
+
+// A quarantined intended endpoint answers the marker before the write's verification FC03.
+// The marker establishes attribution only; the readback alone confirms the setting.
+void quarantinedVerification(DeviceModel model) {
+  Timeline t;
+  CHECK(t.owner.bind(0, model, 1, 9600));
+  std::uint64_t probe = 0;
+  CHECK(t.owner.submitSettingRead(0, Setting::Baud, 90, 1, 100000, probe));
+  t.send(0, BAUD.seedRequest, 9600);
+  t.drain(9000);
+  t.poll(100000);
+  t.poll(*t.owner.guardUntilUs());
+  CHECK(t.owner.settled() && t.owner.quarantined(BAUD.to));
+  CHECK(t.collect(probe).status.code == Err::TIMEOUT);
+  seed(t, model, BAUD);
+  CHECK(t.owner.attributionBudgetUs(0) == 0 && t.owner.attributionBudgetUs(0, BAUD.to) > 0);
+  const auto start = t.port.time;
+  std::uint64_t ticket = 0;
+  CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
+  CHECK(t.owner.submitWrite(0, BAUD.setting, BAUD.desired, SESSION, 91, 2,
+                            start + 200000 + t.owner.attributionBudgetUs(0, BAUD.to), ticket));
+  t.send(start, BAUD.write);
+  t.drain(start + 1000);
+  t.reply(start + 5000, BAUD.write);
+  const auto verifyAt = start + 5000 + BAUD_SWITCH_HOLDOFF_US;
+  t.send(verifyAt, {1, 3, 1, 1, 0, 2, 0x94, 0x37}, 9600);
+  t.drain(verifyAt + 10000);
+  t.reply(verifyAt + 130000, {1, 3, 4, 2, 0xEF, 0, 0xFA, 0x4A, 0x3D});
+  CHECK(!t.owner.quarantined(BAUD.to) && !t.owner.endpointTrusted(0));
+  t.send(verifyAt + 130000, BAUD.verification, 9600);
+  t.drain(verifyAt + 140000);
+  t.reply(verifyAt + 160000, BAUD.newReply);
+  const auto result = t.collect(ticket);
+  CHECK(result.status && result.attempts == 2 && result.write && result.write->verified);
+  CHECK(t.owner.endpointTrusted(0) && t.owner.counters().markers == 1);
+  // The new endpoint's health record counts the verification only, never the marker.
+  CHECK(t.owner.health(0).totalSuccess == 1 && t.port.writes.size() == 5);
+}
+
+// A deadline inside the holdoff ends the write once with its ACK; no readback is sent.
+void holdoffDeadline(DeviceModel model) {
+  Timeline t;
+  seed(t, model, BAUD);
+  const auto start = t.port.time;
+  std::uint64_t ticket = 0;
+  CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
+  CHECK(t.owner.submitWrite(0, BAUD.setting, BAUD.desired, SESSION, 91, 2, start + 60000, ticket));
+  t.send(start, BAUD.write);
+  t.drain(start + 1000);
+  t.reply(start + 5000, BAUD.write);
+  CHECK(t.poll(start + 5000) <= start + 60000);
+  t.poll(start + 60000);
+  const auto result = t.collect(ticket);
+  CHECK(result.status.code == Err::TIMEOUT && result.completedUs == start + 60000);
+  CHECK(result.write && result.write->ackStatus && result.write->ackStatus->ok() &&
+        !result.write->readStatus && !result.write->verified);
+  CHECK(t.owner.settled() && t.port.writes.size() == 2 && t.port.baud == 115200);
+  historical(t, BAUD, 20);
 }
 
 void verificationConfigureFailure(DeviceModel model) {
@@ -384,6 +516,7 @@ void verificationConfigureFailure(DeviceModel model) {
   t.drain(21000);
   t.port.configureStatus = {Err::IO, 37, "Test driver could not select the new rate"};
   t.reply(25000, BAUD.write);
+  t.poll(125000);  // The new rate is selected only when the holdoff ends.
   const auto result = t.collect(ticket);
   CHECK(result.status.code == Err::LINK_LOST && result.status.detail == 37 && result.write);
   const auto& op = *result.write;
@@ -528,6 +661,10 @@ int main() {
     writeExpiresBeforeTx(model, WriteScope::Addressed);
     writeExpiresBeforeTx(model, WriteScope::VendorSendOnly);
     silentNewBaud(model);
+    silentNewBaudQuarantine(model);
+    cancelDuringHoldoff(model);
+    quarantinedVerification(model);
+    holdoffDeadline(model);
     verificationConfigureFailure(model);
     partialTxAndFailedDrain(model, false);
     partialTxAndFailedDrain(model, true);

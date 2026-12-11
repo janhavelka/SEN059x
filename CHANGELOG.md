@@ -44,7 +44,20 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Contributor, security and agent guidance for this repository and a description of FieldCore-node’s RS485 bus ownership.
 - A shared PlatformIO entry point for the ESP32-S3 sketch, a Doxygen code reference and CI checks for the reference data, package and example build.
 
+### Changed
+
+- Measurement decoding follows a status-word evidence matrix. A new `MeasurementQuality::NoTarget` reports SEN0592 real-time distance and echo time word `0xFFFD`, observed on the bench when no echo arrived inside the selected range level, with no engineering value. Echo words `0xFFFD` and `0xFFFE` on every other model and register row are `OutOfProfile` status words instead of 65533 or 65534 µs durations. Other echo words and the distance rating checks are unchanged. Both consoles and the Python probe label the new quality.
+- On SEN0592, the FC03 builder and validator refuse multi-word reads that start in `0x0200`–`0x021F`, so `readregs 0x0205 2` sends nothing. On the bench only the first word of such a block was the requested register. Configuration singletons and the `0x0100`–`0x0102` measurement spans remain available, and SEN0591 keeps its documented spans.
+- Before every transmission the example bus owner discards unsolicited RX, counts it as `discardedBytes` and waits for one RTU closure of silence. The wait counts as queue time, so a request whose deadline passes first ends as queue expiry with zero TX.
+- A vendor `broadcast set` now listens for 50 ms plus one 8-byte reply time after drain, then waits for a quiet line. A qualified FC06 echo is reported through the additive diagnostics `vendorReply` and `responderAddress` and a human `Vendor reply` line. `acknowledged`, `ackOrigin`, `verified=false` and `effectUncertain` are unchanged, and the setting still needs an addressed read. A SEN0592 acknowledged such writes about 13 ms after TX from its pre-change unicast address.
+- `status` reports the late-reply guard end as `guardUntilUs` and the endpoints awaiting an attribution marker as `quarantined`. `stats` adds `discardedBytes`, `settlements`, `markers` and `markerFailures`.
+
 ### Fixed
+
+- The Python console client and live runner open the board console with DTR and RTS low, so attaching no longer resets an ESP32-S3 native USB console or drops its model selection.
+- A request that ends without an attributable reply no longer leaves the example consoles unavailable until a controller restart. The owner keeps the wire reserved for a late-reply guard: the documented device maximum for the retired register, the reply time and one RTU closure. It then settles the wire on a quiet line and quarantines the retired address and baud. Before the next request to that endpoint it sends one attribution marker, FC03 `0x0101` with count 2 or a span with another reply length, and only that exact reply clears the quarantine. A failed marker ends the waiting request with `LINK_LOST` "Endpoint attribution unresolved" and no transfer of its own. Other endpoints proceed after the guard. Settlement never confirms a setting or endpoint, and `recover` reports "Late-reply guard or quiet line pending" while it waits.
+- An addressed baud change now verifies at the new rate. After a qualified ACK the owner holds the wire for 100 ms before the readback. A SEN0592 acknowledged at the old rate and then ignored the new rate for up to about 30 ms, so every console baud change had ended `LINK_LOST` "Post-write endpoint unconfirmed".
+- A late acknowledgement to a vendor send no longer leaves the next reply's origin unqualified and the bus retired.
 
 - PlatformIO builds no longer recompile the framework after every commit. `generate_version.py` also runs as a `post:` script and adds the Git commit and status to project sources only.
 

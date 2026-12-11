@@ -167,12 +167,49 @@ void checkBoundaries(DeviceModel model) {
   checkWord(temperature, Unit::DegreesCelsius, {655, Quality::AmbiguousTemperature, {}});
   checkWord(temperature, Unit::DegreesCelsius, {0xFFFF, Quality::AmbiguousTemperature, {}});
   const auto echoRequest = requestFor(model, EXAMPLES[3]);
-  // Neither manual assigns a missing-echo code to either end of the echo-time word range.
-  checkWord(echoRequest, Unit::Microseconds, {0, Quality::Usable, 0});
-  checkWord(echoRequest, Unit::Microseconds, {0xFFFF, Quality::Usable, 65535});
+  // Only 0xFFFD and 0xFFFE are status words (checkStatusWords). Every other echo word, including
+  // both ends of the range and large durations, keeps its microsecond value on both SKUs.
+  for (const std::uint16_t us : {0, 28750, 40000, 0xFFFC, 0xFFFF}) {
+    checkWord(echoRequest, Unit::Microseconds, {us, Quality::Usable, us});
+  }
   const auto echo = decode(echoRequest, wordReply(5751), 7, true);
   CHECK(echo.unit == Unit::Microseconds && echo.rawWord == 5751 && echo.value == 5751);
   CHECK(std::abs(approximateEchoDistanceMm(echo.rawWord) - 1000.17391304348) < 1e-8);
+}
+
+// Status-word evidence matrix. Only the SEN0592 bench rows (0x0101 and 0x010A word 0xFFFD,
+// 2026-12-11) report NoTarget. SEN0754 and DYP documents describe 0xFFFD and 0xFFFE as status
+// words, so echo time rejects both elsewhere. Distances keep their rating check and temperature
+// its interpretation policy.
+void checkStatusWords() {
+  constexpr auto SHORT = DeviceModel::SEN0591;
+  constexpr auto LONG = DeviceModel::SEN0592;
+  constexpr auto PROCESSED = 0, REALTIME = 1, TEMPERATURE = 2, ECHO = 3;
+  constexpr struct {
+    DeviceModel model;
+    int example;
+    std::uint16_t word;
+    Quality quality;
+  } cases[] = {
+      {LONG, REALTIME, 0xFFFD, Quality::NoTarget},
+      {LONG, ECHO, 0xFFFD, Quality::NoTarget},
+      {LONG, PROCESSED, 0xFFFD, Quality::OutOfProfile},
+      {LONG, PROCESSED, 0xFFFE, Quality::OutOfProfile},
+      {LONG, REALTIME, 0xFFFE, Quality::OutOfProfile},
+      {LONG, ECHO, 0xFFFE, Quality::OutOfProfile},
+      {LONG, TEMPERATURE, 0xFFFD, Quality::AmbiguousTemperature},
+      {SHORT, PROCESSED, 0xFFFD, Quality::OutOfProfile},
+      {SHORT, REALTIME, 0xFFFD, Quality::OutOfProfile},
+      {SHORT, ECHO, 0xFFFD, Quality::OutOfProfile},
+      {SHORT, PROCESSED, 0xFFFE, Quality::OutOfProfile},
+      {SHORT, REALTIME, 0xFFFE, Quality::OutOfProfile},
+      {SHORT, ECHO, 0xFFFE, Quality::OutOfProfile},
+      {SHORT, TEMPERATURE, 0xFFFD, Quality::AmbiguousTemperature},
+  };
+  for (const auto& test : cases) {
+    const auto& example = EXAMPLES[test.example];
+    checkWord(requestFor(test.model, example), example.unit, {test.word, test.quality, {}});
+  }
 }
 
 void checkReusedObservation(DeviceModel model) {
@@ -271,4 +308,5 @@ int main() {
     checkRejectedRequests(model);
     checkRejectedReplies(model);
   }
+  checkStatusWords();
 }

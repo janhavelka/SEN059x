@@ -22,9 +22,34 @@ For temperature, the published example gives a positive reading and shows
 the scaling. The manuals give a response time for this register but leave
 the sampling instant and any synchronization with distance unspecified.
 A subzero reading needs a capture at a known temperature to
-establish how the device encodes the sign. Likewise, the manuals provide
-no missing-echo value for distance or echo time. Keep the raw word when
-investigating either case. [DFRobot response examples](protocol/modbus_vectors.csv) · [SEN0591 Chinese manual](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m) · [SEN0592 Chinese manual](https://wiki.dfrobot.com.cn/SKU_SEN0592_Ultrasonic_Ranging_Sensor_5m)
+establish how the device encodes the sign. Both DFRobot tables give an
+unsigned 16-bit word. The related DYP A22 interface table lists `0x0102`
+both as unsigned and as signed, and a third-party copy of the A21 interface
+document (not archived here) lists it as signed.
+[DYP A21 interface copy](https://robu-prod-media.s3.ap-south-1.amazonaws.com/uploads/2024/12/DYP-A21-Output-Interfaces-Keila.pdf) Keep the raw word when investigating it.
+[Family temperature types](source_links/ORIGINAL_SOURCES.md#dianyingpu-family-documents) · [DFRobot response examples](protocol/modbus_vectors.csv) · [SEN0591 Chinese manual](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m) · [SEN0592 Chinese manual](https://wiki.dfrobot.com.cn/SKU_SEN0592_Ultrasonic_Ranging_Sensor_5m)
+
+Neither model's manual lists a missing-echo or status word for distance or
+echo time. On one SEN0592 at range level 1, with a target at about 600 mm,
+real-time distance `0x0101` and echo time `0x010A` returned `0xFFFD` when
+no echo arrived inside the selected range level. Processed distance did
+not return it in that run (bench, 11 December 2026). For the related
+SEN0754, which uses the same register map, DFRobot documents `0xFFFD` as
+"no object detected" and `0xFFFE` as co-frequency interference for
+`0x0100`, `0x0101` and `0x010A`. A third-party copy of a Chinese DYP-A22
+specification carries the same note. The DYP A21/A22 English datasheets
+mention only `0xFFFE`. The library reports `NoTarget` only for SEN0592
+`0x0101` and `0x010A` word `0xFFFD`. On every other model and register row
+it treats echo words `0xFFFD` and `0xFFFE` as out-of-profile status words,
+not durations. Distances keep their rating check, which already rejects
+both words. Other echo words remain durations. SEN0591 status words are
+unobserved. [SEN0754 registers](https://wiki.dfrobot.com/sen0754/docs/24696) · [Register map](protocol/registers.csv)
+
+Once after a power cycle, the same SEN0592 reported a constant 41 mm with
+zero variance over 60 reads and an echo time of 235 µs while its face was
+clear. The reading cleared when the sensor was moved. The cause is unknown.
+The word lies inside the rated range, so the library publishes it as a
+usable distance. [SEN0592 bench evidence](#sen0592-bench-evidence)
 
 ## Response times and range levels
 
@@ -56,6 +81,16 @@ For SEN0591, even the longest times in this level table (110 ms real-time,
 (140 ms and 750 ms respectively). DFRobot gives no test conditions to
 explain the difference. Use the broader table 1 figures when a late reply
 would affect the next bus transaction. [SEN0591 English tables 1 and 2](https://wiki.dfrobot.com/sen0591/docs/19645) · [SEN0591 Chinese tables 1 and 2](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m)
+
+For SEN0592, the related DYP A21 interface supplement repeats the SEN0591
+timing pairs at levels 1–4. At level 5 it gives 40–140 ms real-time and
+320–750 ms processed. On one SEN0592 at 115200 baud, real-time reads took
+about 19, 70, 86, 96 and 115 ms at range levels 1–5. Processed reads took
+about 150, 425, 495, 540 and 630 ms. At level 1 the processed read was
+faster than the documented 190 ms minimum. At level 5, temperature and echo
+reads took the full cycle of about 110 ms. These single-unit times are
+observations, not limits. The example owner keeps the table 1 maxima for
+its deadlines. [A21 range-level table](https://www.dypcn.com/uploads/A21-Output-Interfaces-231128.pdf#page=12) · [SEN0592 bench evidence](#sen0592-bench-evidence)
 
 ## Beam angle and power-supply noise
 
@@ -89,10 +124,29 @@ on the beam angle but give no direction or magnitude for the change.
   English editions end the list at the erroneous entry `0x0005: 10`.
   The Chinese tables give 19200 bps for this code. The packet-duration
   table numbers its rows independently. Examples 5 and 6 confirm the
-  mapping for 9600 baud. The register takes effect immediately, but the
-  examples leave the baud rate used for the write acknowledgement
-  unspecified. Verify the new link by reading at the new settings.
-  Persistence across a power cycle remains unknown. [SEN0591 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m) · [SEN0592 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0592_Ultrasonic_Ranging_Sensor_5m) · [Reference frames](protocol/modbus_vectors.csv)
+  mapping for 9600 baud. DFRobot states that the register takes effect
+  immediately, but the examples leave the baud rate used for the write
+  acknowledgement unspecified. On one SEN0592 the acknowledgement arrived
+  at the old rate. The unit then ignored requests at the new rate for a
+  short time. Single probes 2, 10 and 20 ms after the ACK failed at 4800,
+  9600 and 14400 baud, and a probe at 30 ms succeeded. Rates from 19200 to
+  76800 baud answered at 15 ms, and a change to 115200 answered within
+  about 5 ms. A third-party SEN0591 driver waits 50 ms before using a new
+  rate. After a qualified ACK of a rate change, the example owner holds the
+  wire with DE in receive for 100 ms (`BAUD_SWITCH_HOLDOFF_US`) before its
+  verification read at the new rate. An address change verifies at once,
+  because its ACK comes from the old address. Verify the new link by
+  reading at the new settings. The SEN0591 acknowledgement rate and
+  switching delay are unobserved. [SEN0591 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m) · [SEN0592 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0592_Ultrasonic_Ranging_Sensor_5m) · [Reference frames](protocol/modbus_vectors.csv) · [Community drivers](source_links/registry-survey.md) · [Owner holdoff](../../examples/common/Scheduler.h)
+- **Persistence and factory words.** DFRobot states neither whether written
+  settings survive a power cycle nor a factory switch threshold. On one
+  SEN0592, all eight changed settings survived a power cycle: address 5,
+  9600 baud, polarity 0, threshold 1234 mm, angle 2, UART unit 1, noise 3
+  and range 4. Its factory words were address 1, baud code 9, polarity 1,
+  threshold 2050 mm, angle 4, UART unit 0, noise 1 and range 5. The
+  threshold and the persistence result describe that unit only. SEN0591
+  persistence and factory threshold are unobserved. Read each unit's
+  settings before relying on them. [SEN0592 bench evidence](#sen0592-bench-evidence)
 - **Switch output.** Registers `0x0205` and `0x0206` specify polarity and
   a distance threshold in switch mode. The Chinese SEN0591 table resolves
   the duplicated lower bound in English. The 30 mm minimum switch threshold
@@ -105,3 +159,14 @@ on the beam angle but give no direction or magnitude for the change.
   specifies the same echo-time conversion as `0x010A`. Decode each RS485
   measurement using its own unit in table 1. The manuals provide no command
   to select UART or switch mode on the four-wire RS485 sensor. [SEN0591 tables 1 and 2](https://wiki.dfrobot.com/sen0591/docs/19645) · [SEN0592 tables 1 and 2](https://wiki.dfrobot.com/sen0592/docs/19640)
+
+## SEN0592 bench evidence
+
+The SEN0592 observations in this guide come from one marked unit on
+11 December 2026. It was connected to an ESP32-S3 board through a
+transceiver with DE and /RE tied together, at address 1 and 115200 baud
+8N1, with a person about 0.4–0.7 m from the sensor. The follow-up prompt
+lists each observation and the behaviour it changed. Raw logs, the
+campaign script and the raw-frame tool are archived outside the library in
+`C:/esp/build/sen059x-loop/hil-20261211/`. The SEN0591 needs its own run.
+[SEN0592 observations](../prompts/followup/F1-sen0592-bench-remediation.md#inputs) · [SEN0591 follow-up](../prompts/followup/F2-sen0591-bench-parity.md)

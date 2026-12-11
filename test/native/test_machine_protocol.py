@@ -183,16 +183,22 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
             script.command("maintenance on isolated")
         live = script.command(command)
         if vendor:
-            terminal = script.step("tick 10000")
+            # The send listens for 50 ms plus one reply time, then settles on silence.
+            terminal = script.step("tick 60000")
             if key == "address":
                 script.command(f"useaddr {address}")
             if key == "baud":
                 script.command(f"host baud {baud}")
+                script.step("tick 10000")  # One closure of silence on the new rate (7.3 ms at 4800).
             verify = script.command("config read " + key)
             verification = script.reply(read_reply(address, word))
             lookup = script.command("result 2")
         else:
             response = terminal = script.reply(reply)
+            readback_steps = [response]
+            if write and key == "baud":
+                # Owner holdoff, then one closure of silence at the new rate before the FC03.
+                readback_steps = [script.step("tick 100000"), script.step("tick 10000")]
             if write:
                 terminal = script.reply(read_reply(address, word))
         script.run(transcript)
@@ -200,8 +206,8 @@ def replay_row(executable, row, golden, model, vendor, transcript, *, clock_star
         assert script.tx_at[live] == [(115200, frame)]
         if write:
             assert not script.tx_at[preview] and not script.tx_at[refused]
-            readback = verify if vendor else response
-            assert script.tx_at[readback] == [expected_tx[-1]]
+            steps = [verify] if vendor else readback_steps
+            assert [tx for step in steps for tx in script.tx_at[step]] == [expected_tx[-1]]
         if vendor:
             assert not script.tx_at[lookup]
         count = 2 if write and not vendor else 1

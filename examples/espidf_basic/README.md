@@ -55,9 +55,14 @@ Wait for each live command to finish before entering the next.
 
 Distance and echo reads initiate ranging. `latest` shows cached samples.
 `readregs 0x0100 3` requests three ordered raw words in one FC03.
-`readregs 0x0205 2` requests polarity and threshold. A device may return
-a Modbus exception. Raw diagnostics leave typed observations intact.
-Multi-word response and sample coherence need per-SKU bench evidence.
+On SEN0591, `readregs 0x0205 2` requests polarity and threshold. On
+SEN0592 the console refuses multi-word spans that start in
+`0x0200`–`0x021F` with zero transfers, because a bench unit returned the
+requested register only in the first word. That unit answered refused
+requests with silence rather than a Modbus exception. The console still
+checks exception frames. Raw diagnostics leave typed observations intact.
+SEN0591 multi-word responses and the sampling coherence of measurement
+blocks on both SKUs need bench evidence.
 
 ## Read, preview and confirm settings
 
@@ -68,8 +73,10 @@ The addressed write uses FC06 and a separate FC03 at the intended endpoint.
 `settings` shows the observed word and its trust state. A lost or invalid
 readback can leave an earlier value historical. A valid readback with a
 different word reports `CONFIG_MISMATCH` and records the observed word.
-Inspect the terminal result and verify the current setting before attempting
-another write.
+After a timeout the owner settles the bus by itself once its late-reply
+guard ends and the line is quiet. It sends an attribution marker before
+the next request to that endpoint. Inspect the terminal result and verify
+the current setting before attempting another write.
 [Uncertain write and recovery](../../docs/operator-cli.md#recover-after-an-uncertain-write)
 
 The same sequence applies to each key below. Read with `config read <key>`,
@@ -88,9 +95,13 @@ confirmation. Use `help config set <key>` for decoded choices.
 | 0x021F | `range` | Levels 1–4 on SEN0591, 1–5 on SEN0592 |
 
 Polarity and threshold describe switch mode. RS485 measurement units follow
-the measurement register. Physical output-mode effects, the baud used for an
-acknowledgement and power-cycle persistence still need per-SKU observations.
-[Register tables and source notes](../../docs/reference/protocol/registers.csv)
+the measurement register. A baud change waits 100 ms after the
+acknowledgement before its readback at the new rate. One SEN0592
+acknowledged at the old rate and kept all eight settings through a power
+cycle. The SEN0591 acknowledgement rate and persistence, and physical
+output-mode effects on both SKUs, still need observations.
+[Register tables and source notes](../../docs/reference/protocol/registers.csv) ·
+[Configuration observations](../../docs/reference/measurement-and-configuration.md#configuration-on-the-rs485-models)
 
 To exercise an extended address on one isolated unit starting at address 1,
 wait for a verified readback after each confirmation. Restore address 1 before
@@ -124,6 +135,11 @@ broadcast set threshold 750 confirm
 ```
 
 Record the send's operation ID. Its completion reports `verified=false`.
+After the send the owner listens for 50 ms plus one reply time. A SEN0592
+acknowledged vendor writes about 13 ms after TX from its unicast address
+before the change. A qualified echo appears as `Vendor reply: FC06 echo
+from address <n> (diagnostic only)`, otherwise `Vendor reply: none
+qualified`. Neither verifies the setting.
 Issue `config read threshold` and compare the addressed FC03 observation to
 750 mm. `result <op>` still shows the original send-only outcome. All eight
 keys support this form. After a vendor address or baud send, use `useaddr` or

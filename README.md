@@ -49,8 +49,9 @@ traffic. Use `help` for the grouped command list.
 
 From the checkout, a host script can run the same read over the **board console
 port**. Close the board monitor before starting the live runner and substitute
-the board's port for `COM7`. The offline replay uses captured dispatcher
-records and needs no board or pySerial.
+the board's port for `COM7`. The script opens the port with DTR and RTS low,
+so attaching does not reset the board. The offline replay uses captured
+dispatcher records and needs no board or pySerial.
 
 ```sh
 python examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt
@@ -85,7 +86,8 @@ settings
 ```
 
 The addressed operation uses FC06 and a separate FC03 at the intended
-endpoint. If the ACK is lost, inspect `result`, `settings` and `status`.
+endpoint. A baud change waits 100 ms after the ACK before that read.
+If the ACK is lost, inspect `result`, `settings` and `status`.
 The previous word may be historical and the setting unconfirmed. An address or
 baud change may also leave the endpoint unconfirmed. Follow the recovery and
 addressed readback steps before deciding whether another write is needed.
@@ -95,12 +97,21 @@ Both examples expose all four measurements and all eight settings. The
 `standard` profile uses unicast addresses 1–247. Use `dfrobot-isolated` with
 one dedicated sensor for extended unicast through 254 or an explicit vendor
 send to 255. A vendor send completes with `verified=false` and needs a later
-addressed read. Switch polarity and threshold describe switch mode, and
-`uart-unit` applies to automatic or controlled UART output. Modbus measurement
-units stay fixed. For both SKUs, physical output effects, ACK baud, multi-word
-responses and their coherence, missing-echo and subzero encoding, and power-cycle
-persistence remain open. The project ledger records the evidence for each SKU.
+addressed read. It reports any qualified FC06 echo as a diagnostic only.
+Switch polarity and threshold describe switch mode, and `uart-unit` applies to
+automatic or controlled UART output. Modbus measurement units stay fixed.
+
+One isolated SEN0592 has been through a bench run. It acknowledged a baud
+write at the old rate and kept all eight settings through a power cycle.
+Real-time distance and echo time returned `0xFFFD` when no echo arrived,
+which the library reports as `NoTarget`. Measurement blocks returned ordered
+words, but configuration blocks did not, so SEN0592 refuses them. The sensor
+sent no Modbus exception frames. For the SEN0591, ACK baud, multi-word
+responses, missing-echo words and power-cycle persistence remain open. For
+both SKUs, physical output effects, subzero temperature encoding and the
+sampling coherence of measurement blocks remain open.
 [Register map and source tables](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/measurement-and-configuration.md) ·
+[SEN0592 bench observations](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/followup/F1-sen0592-bench-remediation.md#inputs) ·
 [Per-SKU evidence](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/PROGRESS.md#30a--bench-evidence-disposition-phase-d)
 
 ## Install the library
@@ -214,6 +225,13 @@ bus. A one-word FC03 response carries the address, function and data, but
 omits the register number. The bus owner associates each reply with its
 request and handles late replies after a timeout. Allow for the selected
 measurement’s response time as well as transmission. [RTU timing](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/protocol/Modbus_RTU_notes.md#wire-time-and-measurement-time)
+
+After a request ends without an attributable reply, the example owner holds
+the wire for a late-reply guard and then settles it on a quiet line. Before
+the next request to the same address and baud it sends one attribution
+marker read, whose words it discards. Other addresses proceed after the
+guard. A silent timeout therefore needs no controller restart.
+[Late-reply guard and marker](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
 The portable core builds FC03 requests and validates replies using caller-owned
 buffers. It returns raw register words and preserves validated Modbus exception

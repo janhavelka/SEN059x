@@ -170,10 +170,10 @@ void timeoutAndException(DeviceModel model) {
   CHECK(!t.owner.settled() && !t.owner.endpointTrusted(0));
   CHECK(t.owner.submitSettingRead(0, THRESHOLD, 73, 0, 30000, ticket));
   t.port.deliver(THRESHOLD_100);
-  t.poll(12000);
-  CHECK(t.port.writes.size() == 1 && t.owner.recover());
-  CHECK(!t.owner.endpointTrusted(0) && !t.owner.settingSnapshot(0, THRESHOLD).observed);
+  // Inside the guard, service() settles on the attributable late reply and then dispatches.
   t.send(12000, THRESHOLD_REQUEST);
+  CHECK(t.owner.quarantine()[0] == std::nullopt && t.owner.counters().settlements == 1);
+  CHECK(!t.owner.endpointTrusted(0) && !t.owner.settingSnapshot(0, THRESHOLD).observed);
   t.drain(12695);
   t.reply(17000, EXCEPTION);
   const auto exception = t.collect(ticket);

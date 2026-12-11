@@ -158,7 +158,7 @@ void stalledDrain(bool injectError) {
   f.bus.deliver({1, 3}, AckOrigin::Device, false);
   f.bus.frameStarted = true;
   f.command("recover");
-  f.expect("Wire settlement pending");
+  f.expect("Late-reply guard or quiet line pending");
   CHECK(f.bus.pending == Bytes({1, 3}));
   f.bus.pending = REPLY_751_MM;
   f.bus.frameClosed = true;
@@ -167,6 +167,9 @@ void stalledDrain(bool injectError) {
   CHECK(f.serial.output.find("\"raw\":751") == std::string::npos);
   f.command("@8 read realtime");
   f.expect("\"phase\":\"accepted\"");
+  // The discarded stray frame was line activity: dispatch waits for one closure of silence.
+  f.bus.time += 1750;
+  f.pump();
   CHECK(f.bus.writes.size() == 2);
 }
 
@@ -183,7 +186,7 @@ void shortWrite() {
   f.expect("IO");
   CHECK(!f.bus.transmitting);
   f.command("recover");
-  f.expect("Wire settlement pending");
+  f.expect("Late-reply guard or quiet line pending");
   CHECK(f.bus.writes.size() == 1);
 }
 

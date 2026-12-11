@@ -182,6 +182,8 @@ def main():
             for sku in ("SEN0591", "SEN0592"):
                 # Independently enumerated case totals per SKU/profile. The extra range
                 # level on SEN0592 contributes preview, refusal, send and separate read.
+                # Blocks: SEN0591 admits 18 spans plus a timeout, an exception and 7 refusals.
+                # SEN0592 refuses its three configuration pairs instead, so both total 27.
                 required = dict(addressed=78, vendor=177 if sku == "SEN0591" else 181, blocks=27, faults=9)
                 for suite in suites if args.suite == "all" else (args.suite,):
                     emit = evidence.cases(profile, sku, suite)

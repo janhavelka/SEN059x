@@ -142,8 +142,9 @@ constexpr Command COMMANDS[] = {
     {Action::Raw, "Block diagnostic", "readregs", " <start> <count>", "",
      "Read a contiguous raw block.",
      "Give a decimal or 0x hexadecimal start and a decimal count 1-125. Every register must be "
-     "documented; the longest span is three words. Block support and sampling coherence are "
-     "unverified.",
+     "documented; the longest span is three words. SEN0592 reads configuration registers "
+     "(0x0200-0x021F) one word at a time; on the bench later words were not settings. SEN0591 "
+     "block support and sampling coherence are unverified.",
      "One addressed FC03. Range-containing spans may start ranging. No retry or typed cache "
      "update. The owner allows 50 ms per configuration word because its device latency is "
      "unspecified.",
@@ -357,6 +358,8 @@ void HumanConsole::sampleHistory(const SampleHistory& history) {
         append(", invalid, ambiguous temperature");
       } else if (measurement.quality == MeasurementQuality::UnexpectedQuantization) {
         append(", invalid, unexpected quantization");
+      } else if (measurement.quality == MeasurementQuality::NoTarget) {
+        append(", invalid, no target in range");
       } else {
         append(", invalid, out of profile");
       }
@@ -504,6 +507,20 @@ void HumanConsole::status(const TargetSelection& target) {
     field("none");
   }
   append("\n");
+  if (const auto guard = owner_.guardUntilUs()) {
+    append("[I] Late-reply guard until ");
+    number(*guard);
+    append(" us, then the wire settles on a quiet line\n");
+  }
+  for (const auto& entry : owner_.quarantine()) {
+    if (entry) {
+      append("[I] Attribution marker pending for address ");
+      number(entry->endpoint.address);
+      append(" at ");
+      number(entry->endpoint.bps);
+      append(" baud\n");
+    }
+  }
   if (active_) {
     jobStatus();
   }
@@ -1130,7 +1147,7 @@ void HumanConsole::dispatch(const char* const* words, std::size_t count) {
           json_.flag("settled", true);
         info("Host transport settled.");
       } else {
-        statusError({Err::BUS_BUSY, 0, "Wire settlement pending"});
+        statusError({Err::BUS_BUSY, 0, "Late-reply guard or quiet line pending"});
       }
       return;
     }

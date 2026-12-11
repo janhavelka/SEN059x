@@ -29,7 +29,8 @@ class ConsoleApplication {
   // Absolute microsecond time for the next owner step. Poll input and RX while waiting.
   std::uint64_t service() {
     bus_.observeRx();
-    owner_.recover();  // Poll a retired drain or collect a qualified late frame.
+    // The owner's service step also polls a retired drain, collects a qualified late frame
+    // and settles the wire after its late-reply guard.
     auto wake = console_.service();
     for (unsigned i = 0; i < 32; ++i) {
       if (pending_ < 0) {

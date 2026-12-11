@@ -93,7 +93,8 @@ Status Exchange::begin(ExchangeRequest request, DeviceHealth& health, Measuremen
   health_ = addressed ? &health : nullptr;
   cache_ = request.publishMeasurement ? cache : nullptr;
   ignoredFrame_ = false;
-  phase_ = Phase::Send;
+  preSendActivityUs_.reset();
+  phase_ = Phase::PreSend;
   return Ok();
 }
 
@@ -158,6 +159,9 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
   const auto batch = port_.read(rx_ + offset, room);
   const auto now = port_.nowUs();  // Foreground delivery time, including the bounded read itself.
   if (batch.total || batch.copied) {
+    if (vendor && result_.rxTotal && result_.wireFrameClosed) {
+      result_.wireGapError = true;  // A closed candidate followed by more bytes is not one frame.
+    }
     if (ignoredFrame_) {
       result_.rxTotal = 0;
       result_.rxAccessible = 0;
@@ -187,18 +191,27 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
                                   (batch.allowForegroundClosure || batch.wireFrameClosed) &&
                                   readStart - result_.lastDeliveryUs >= closureUs_;
   if (vendor) {
-    // All RX is incidental to the local send. Retain its prefix and count and wait for
-    // a full quiet interval after release of DE or the most recent delivery.
+    // All RX is incidental to the local send. Retain its prefix and count, listen through
+    // the reply window and wait for a full quiet interval after the most recent delivery.
+    if ((offset && batch.wireFrameStarted) ||
+        (batch.wireGapUs && *batch.wireGapUs > interCharacterUs_)) {
+      result_.wireGapError = true;
+    }
     if (!batch.uartStatus || batch.overflow) {
       finish(batch.uartStatus.ok() ? Status{Err::FRAME_ERROR, 0, "UART overflow during settlement"}
                                    : batch.uartStatus,
              now);
+    } else if (!batch.total && !batch.copied && quietAfterDelivery &&
+               readStart >= listenUntilUs_ + closureUs_ &&
+               listenUntilUs_ + closureUs_ <= result_.request.deadlineUs) {
+      // Silence for one closure after the window settles the send, even when observed on a
+      // late poll, provided that closure fell before the deadline.
+      qualifyVendorReply();
+      finish(Ok(), now);
     } else if (now >= result_.request.deadlineUs) {
       finish(DEADLINE, now);
     } else if (batch.total || batch.copied) {
       return now;
-    } else if (quietAfterDelivery) {
-      finish(Ok(), now);
     }
     return nextWake(now);
   }
@@ -230,6 +243,40 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
   return nextWake(now);
 }
 
+std::optional<std::uint64_t> Exchange::awaitQuietLine(std::uint64_t deadline) {
+  // Zero capacity drains the FIFO. Discarded bytes are counted and never attributed.
+  const auto batch = port_.read(rx_, 0);
+  const auto now = port_.nowUs();
+  if (batch.total || batch.overflow || !batch.uartStatus) {
+    result_.discardedBeforeTx += batch.total;
+    preSendActivityUs_ = now;
+    return std::min(deadline, now + closureUs_);
+  }
+  if (!batch.wireFrameClosed &&
+      !(batch.allowForegroundClosure &&
+        (!preSendActivityUs_ || now - *preSendActivityUs_ >= closureUs_))) {
+    return std::min(deadline, now + interCharacterUs_);
+  }
+  phase_ = Phase::Send;
+  return std::nullopt;
+}
+
+void Exchange::qualifyVendorReply() {
+  result_.vendorResponder.reset();
+  const auto& sent = result_.request.context;
+  const std::uint8_t address = rx_[0];
+  RequestContext context;
+  WriteResponseError error{};
+  if (result_.rxTotal == 8 && result_.rxAccessible == 8 && !result_.overflow &&
+      !result_.wireGapError && result_.origin == AckOrigin::Device && result_.uartStatus &&
+      address >= 1 && address <= 254 &&
+      makeRequestContext(sent.model, address, FunctionCode::WriteSingleRegister, sent.startRegister,
+                         sent.countOrWriteWord, context, AddressPolicy::DFRobotIsolated) &&
+      parseWriteSingleRegister(rx_, 8, context, error)) {
+    result_.vendorResponder = address;
+  }
+}
+
 std::uint64_t Exchange::nextWake(std::uint64_t now) const {
   if (done() || phase_ == Phase::Idle) {
     return NO_WAKE;
@@ -239,6 +286,9 @@ std::uint64_t Exchange::nextWake(std::uint64_t now) const {
     return now;
   }
   std::uint64_t delay = std::min<std::uint64_t>(interCharacterUs_, deadline - now);
+  if (phase_ == Phase::SettleVendor && now < listenUntilUs_ + closureUs_) {
+    return now + std::min<std::uint64_t>(delay, listenUntilUs_ + closureUs_ - now);
+  }
   if (phase_ == Phase::SettleVendor ||
       (phase_ == Phase::Receive && result_.rxTotal && !ignoredFrame_)) {
     const auto elapsed = now - result_.lastDeliveryUs;
@@ -274,6 +324,10 @@ std::uint64_t Exchange::service() {
         if (result_.request.scope == WriteScope::VendorSendOnly) {
           phase_ = Phase::SettleVendor;
           result_.lastDeliveryUs = now;  // Start quiet interval at DE release.
+          const std::uint64_t window =
+              VENDOR_REPLY_ALLOWANCE_US +
+              (80000000u + result_.request.baud - 1) / result_.request.baud;
+          listenUntilUs_ = now >= NO_WAKE - 1 - window ? NO_WAKE - 1 : now + window;
         } else {
           phase_ = Phase::Receive;
         }
@@ -282,8 +336,10 @@ std::uint64_t Exchange::service() {
     } else if (now >= deadline) {
       finish(DEADLINE, now);  // DE stays asserted until the application recovers the port.
     }
-  } else if (now >= deadline) {
-    finish(DEADLINE, now);
+  } else if (now >= deadline && phase_ != Phase::SettleVendor) {
+    finish(DEADLINE, now);  // The vendor listener checks its window's silence first.
+  } else if (const auto wait = phase_ == Phase::PreSend ? awaitQuietLine(deadline) : std::nullopt) {
+    return *wait;
   } else if (phase_ == Phase::Send) {
     port_.setTransmit(true);
     now = port_.nowUs();

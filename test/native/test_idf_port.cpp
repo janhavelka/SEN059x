@@ -136,6 +136,7 @@ void stalledDrain(const std::string& sku) {
   CHECK(f.serial.output.find("\"raw\":751") == std::string::npos);
   f.command("@7 read realtime");
   f.expect("\"phase\":\"accepted\"");
+  f.advance(1750);  // Dispatch follows one closure of silence after the settled late reply.
   CHECK(uart.writes.size() == 2 && uart.writes.back() == REQUEST && uart.de);
 }
 
@@ -155,9 +156,11 @@ void silentWithStalledConsole(const std::string& sku) {
   const std::string terminal = "\"req\":2,\"cmd\":\"read\",\"phase\":\"done\"";
   f.expect(terminal);
   CHECK(f.serial.output.find(terminal) == f.serial.output.rfind(terminal));
+  // The silent timeout settled after its late-reply guard. The console accepts new work and
+  // the owner first sends the attribution marker (real-time plus temperature) to address 1.
   f.command("@4 read realtime");
-  f.expect("\"code\":\"BUS_BUSY\"");
-  CHECK(uart.writes.size() == 1);
+  f.expect("\"phase\":\"accepted\"");
+  CHECK(uart.writes.size() == 2 && uart.writes.back() == Bytes({1, 3, 1, 1, 0, 2, 0x94, 0x37}));
 }
 
 void thresholdWrite(const std::string& sku, bool echoDuringTx) {

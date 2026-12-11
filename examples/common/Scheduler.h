@@ -8,6 +8,31 @@ namespace SEN059x::example {
 // Example display policy, measured from the observation on the owner's millisecond clock.
 inline constexpr std::uint32_t EXAMPLE_SAMPLE_MAX_AGE_MS = 1000;
 
+// Owner policy after an acknowledged rate change: hold the wire with DE in receive before the
+// verification FC03 at the new rate. A SEN0592 bench run (2026-12-11) ignored requests for
+// 20-30 ms after the ACK at 4800-14400 baud and under 15 ms at higher rates.
+inline constexpr std::uint64_t BAUD_SWITCH_HOLDOFF_US = 100000;
+
+// Unattributed traffic and attribution recovery on the shared wire, across all bindings.
+struct OwnerCounters {
+  std::uint64_t discardedBytes = 0;  // RX discarded before dispatch or while settling a wire.
+  std::uint64_t settlements = 0;     // Retired wires settled after the late-reply guard.
+  std::uint64_t markers = 0;         // Attribution markers transmitted.
+  std::uint64_t markerFailures = 0;  // Markers that ended without their distinct reply.
+};
+
+// Owner policy: a reply later than this after its request's wire settled is treated as
+// impossible. It bounds how long an endpoint stays quarantined after its last failure.
+inline constexpr std::uint64_t LATE_REPLY_HORIZON_US = 10000000;
+
+// An endpoint whose last transmitted request ended without an attributable reply. Bit
+// flags record the reply lengths (7, 8, 9 or 11 bytes) that could still arrive late.
+struct QuarantinedEndpoint {
+  Endpoint endpoint;
+  std::uint8_t replyLengths = 0;
+  std::uint64_t settledUs = 0;  // Last settlement of a failed request at this endpoint.
+};
+
 // All calls, including recovery, are bounded and serialized on the bus owner thread.
 class SchedulerPort : public ExchangePort {
  public:
@@ -150,22 +175,44 @@ class Scheduler {
   // including across later traffic, rebind and reset.
   bool take(std::uint64_t ticket, ScheduledResult& out);
   // One bounded exchange step. Wake on UART events or by the returned absolute time in us.
-  // UINT64_MAX means no scheduled wake. Recovery needs an explicit call.
+  // UINT64_MAX means no scheduled wake. The step also settles a retired wire after its guard.
   std::uint64_t service();
 
   // True when the wire is available to dispatch another operation.
   bool settled() const { return !exchange_; }
+  // Absolute end of the late-reply guard on a retired wire, on the port clock. Empty when the
+  // wire is settled, active, or still waiting for a failed hardware drain.
+  std::optional<std::uint64_t> guardUntilUs() const;
+  // Endpoints that need an attribution marker before their next request. An entry expires
+  // LATE_REPLY_HORIZON_US after its last failure. While every entry is live, a newly retired
+  // wire stays reserved until one expires, so no unresolved endpoint is ever evicted. When
+  // no marker shape differs from the replies still at risk, requests to that endpoint end
+  // unresolved without TX until the entry expires.
+  static constexpr std::size_t QUARANTINE = 16;
+  std::array<std::optional<QuarantinedEndpoint>, QUARANTINE> quarantine() const;
+  bool quarantined(Endpoint at) const;
+  // Extra deadline an application should add to a request for this binding's selected
+  // endpoint, or for `at`, while that endpoint is quarantined: the marker's own budget.
+  // Zero otherwise. A write's verification at a different intended endpoint needs both.
+  std::uint64_t attributionBudgetUs(std::size_t slot, std::optional<Endpoint> at = {}) const;
+  const OwnerCounters& counters() const { return counters_; }
   // Passive snapshot of the shared bus, across all bindings. Leaves queue order and tickets intact.
   OwnerActivity activity() const;
   // Latest admitted wire exchange on this bus, including active progress. Ticket collection,
   // queue expiry and physical recovery leave the completed attempt's evidence intact.
   std::optional<DriverDiagnostics> diagnostics() const;
   // On a retired exchange, poll physical drain once or consume one bounded UART batch.
-  // A complete, independently sourced and framed reply under the sole old FC03 or FC06 context
-  // settles a fully transmitted request without publishing. Returns true once settled.
+  // During the late-reply guard, a complete, independently sourced and framed reply under the
+  // sole old FC03 or FC06 context settles a fully transmitted request without publishing, and
+  // other bytes are discarded. The guard ends at the retirement time (terminal or drain) plus
+  // the documented device maximum for the retired register, its reply serialization and one
+  // RTU closure. After it, the wire settles on one closure of silence with an empty FIFO and
+  // the retired endpoint stays quarantined until an attribution marker is answered.
+  // service() performs the same step. Returns true once settled.
   bool recover();
-  // Alternate recovery for partial TX, lost/fragmented replies or failed hardware drain.
+  // Immediate recovery for partial TX, lost/fragmented replies or failed hardware drain.
   // The adapter confirms physical isolation, RX and disposal of old callbacks (see above).
+  // Success also clears the retired endpoint's quarantine.
   bool recoverIsolated();
 
   const Stats& stats() const { return stats_; }
@@ -224,8 +271,20 @@ class Scheduler {
   Status startAttempt(Operation& op);
   void complete(Operation& op, Status status, std::uint64_t now, Status cleanup = Ok());
   Status beginVerification(Operation& op, ExchangeRequest request);
+  Status startVerification(Operation& op);
   void finishAttempt();
   std::uint64_t queueWake(std::uint64_t wake) const;
+  // Retired-wire handling, dispatch hygiene and attribution markers.
+  void retire(const ExchangeResult& wire, bool marker,
+              std::optional<Endpoint> responder = std::nullopt);
+  bool settle(bool quarantine);
+  bool settleRetired();
+  std::uint64_t retiredWake() const;
+  bool live(const std::optional<QuarantinedEndpoint>& entry) const;
+  void unquarantine(Endpoint at);
+  Status startMarker(Operation& op, Endpoint at, std::uint8_t replyLengths);
+  void finishMarker();
+  void finishHoldoff(Status status);
   SchedulerPort& port_;
   const std::uint64_t readyAtUs_;
   std::optional<std::uint32_t> hostBaud_;
@@ -244,6 +303,25 @@ class Scheduler {
   };
   std::optional<Grant> grant_;
   bool needsDrain_ = false;
+  // Retired wire: guard span, absolute end once drained, endpoint and evidence class.
+  std::uint64_t guardSpanUs_ = 0;
+  std::optional<std::uint64_t> guardUntil_;
+  Endpoint retiredEndpoint_{};
+  std::uint8_t retiredReplyLength_ = 0;
+  bool retiredQuarantines_ = false;
+  bool retiredMarker_ = false;
+  // Last unattributed RX activity seen by the owner; empty until any is seen.
+  std::optional<std::uint64_t> lastRxUs_;
+  std::array<std::optional<QuarantinedEndpoint>, QUARANTINE> quarantine_{};
+  // Attribution marker in flight for active_, with its own health record.
+  bool markerActive_ = false;
+  bool markerForVerification_ = false;  // The marker precedes a write's verification FC03.
+  Endpoint markerEndpoint_{};
+  DeviceHealth markerHealth_;
+  // Pending rate-change verification for active_ after its ACK.
+  std::optional<std::uint64_t> verifyAtUs_;
+  ExchangeRequest verifyRequest_{};
+  OwnerCounters counters_{};
   std::size_t nextBinding_ = 0;
   std::uint64_t lastTicket_ = 0;
   std::uint64_t physicalAttempts_ = 0;

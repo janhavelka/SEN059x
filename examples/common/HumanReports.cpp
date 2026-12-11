@@ -55,6 +55,11 @@ void HumanConsole::stats() {
                s.failCount ? std::optional{s.lastErrorTimestampMs} : std::nullopt);
   counterField("lastSuccessTimestampMs",
                s.successCount ? std::optional{s.lastSuccessTimestampMs} : std::nullopt);
+  const auto& owner = owner_.counters();
+  counterField("discardedBytes", owner.discardedBytes);
+  counterField("settlements", owner.settlements);
+  counterField("markers", owner.markers);
+  counterField("markerFailures", owner.markerFailures);
 }
 
 void HumanConsole::settings() {

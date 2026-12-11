@@ -57,8 +57,10 @@ remaining measurements use `read processed`, `read temperature` and `read echo`.
 Read `address`, `baud`, `polarity`, `threshold`, `angle`, `uart-unit`, `noise`
 and `range` individually with `config read <key>` before any commissioning.
 The documented factory range is level 5. Record the actual word. A separate
-`readregs 0x0205 2` request checks a contiguous configuration-only pair. Record
-the returned words or actual error. [Factory settings and units](measurement-and-configuration.md#configuration-on-the-rs485-models) · [Operator commands](../operator-cli.md)
+`readregs 0x0100 3` request checks a measurement block. Record the returned
+words or actual error. On SEN0592 the console refuses multi-word
+configuration spans such as `readregs 0x0205 2` with zero transfers, because
+a bench unit returned only the first requested word. [Factory settings and units](measurement-and-configuration.md#configuration-on-the-rs485-models) · [Operator commands](../operator-cli.md)
 
 Use the checked-in SEN0592 console replay to rehearse the first read without a
 serial port. It returns 751 mm from the scripted dispatcher response. Readback,

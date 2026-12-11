@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Schema-1 client for the SEN059x example firmware console (Python 3.9+)."""
+"""Schema-1 client for the SEN059x example firmware console (Python 3.9+).
+
+A --port connection opens with DTR and RTS held low, so the board keeps its running
+firmware, boot ID and model selection. Use the board's reset button for a deliberate restart.
+"""
 
 import argparse
 from dataclasses import dataclass
@@ -439,6 +443,23 @@ class Console:
         return None
 
 
+def open_console_port(serial_module, port, baud):
+    """Open a board console with DTR and RTS low and return the open pyserial port.
+
+    Pyserial asserts both lines when a port opens. On an ESP32-S3 native USB-Serial-JTAG
+    console that resets the board, so set them low on the closed port and open it once.
+    The returned port closes on leaving a ``with`` block.
+    """
+    console_port = serial_module.Serial()
+    console_port.port = port
+    console_port.baudrate = baud
+    console_port.timeout = 0
+    console_port.dtr = False
+    console_port.rts = False
+    console_port.open()
+    return console_port
+
+
 class SerialStream:
     def __init__(self, port):
         self.port = port
@@ -563,7 +584,7 @@ def run(stream, args, replay=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--port", help="example board console port")
+    source.add_argument("--port", help="example board console port, opened without a DTR/RTS reset")
     source.add_argument("--replay", help="recorded console smoke fixture")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--command", action="append", help="send a command (repeat in order)")
@@ -582,7 +603,7 @@ def main(argv=None):
             import serial
         except ImportError:
             parser.error("install pyserial to use --port")
-        with serial.Serial(args.port, args.baud, timeout=0) as port:
+        with open_console_port(serial, args.port, args.baud) as port:
             return run(SerialStream(port), args)
     except (OSError, ValueError, KeyError) as exc:
         parser.exit(1, f"console: {exc}\n")

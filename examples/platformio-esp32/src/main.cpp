@@ -99,7 +99,14 @@ void setup() {
 void loop() {
   uint16_t distance = 0;
   if (readWord(kSlave, 0x0101, distance, 1200)) {
-    Serial.printf("Real-time distance: %u mm\n", static_cast<unsigned>(distance));
+    if (distance >= 0xFFFD) {
+      // A SEN0592 returned 0xFFFD with no target inside the selected range level (bench
+      // 2026-12-11). Related DYP documents give 0xFFFE for co-frequency interference.
+      Serial.printf("Real-time distance: status word 0x%04X, no distance\n",
+                    static_cast<unsigned>(distance));
+    } else {
+      Serial.printf("Real-time distance: %u mm\n", static_cast<unsigned>(distance));
+    }
   } else {
     Serial.println("Read failed. Retrying after the polling interval.");
   }

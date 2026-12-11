@@ -21,8 +21,12 @@ std::uint16_t calcCrc16(const std::uint8_t* data, std::size_t length);
 /**
  * @brief Build an addressed FC03 request for a contiguous span of documented registers.
  *
- * The manuals demonstrate single-word reads for both models. Device acceptance
- * and sampling coherence of multi-word reads remain unverified for each model.
+ * The manuals demonstrate single-word reads for both models. Spans are SKU-aware.
+ * On SEN0592, a multi-word read starting in 0x0200-0x021F is rejected: on the bench
+ * (2026-12-11) only its first word was the requested register and later words were
+ * measurement values or zero. Configuration registers are read one word at a time there.
+ * The 0x0100-0x0102 measurement spans (one to three words) remain available. SEN0591
+ * keeps every documented contiguous span; its multi-word behaviour is unverified.
  *
  * @param model Explicitly selected sensor model.
  * @param address Destination byte under addressPolicy.
@@ -33,8 +37,8 @@ std::uint16_t calcCrc16(const std::uint8_t* data, std::size_t length);
  * @param txCapacity Size of tx in bytes.
  * @param out Caller-owned request identity to retain until the exchange is handled.
  * @param addressPolicy Address policy. Use DFRobotIsolated only on an isolated link.
- * @return Eight on success, or zero for an invalid argument or undocumented span.
- * The request bytes and context are assigned only on success.
+ * @return Eight on success, or zero for an invalid argument or a span undocumented or
+ * rejected for the selected model. The request bytes and context are assigned only on success.
  */
 std::size_t buildReadRegisters(DeviceModel model, std::uint8_t address, std::uint16_t startRegister,
                                std::uint16_t count, std::uint8_t* tx, std::size_t txCapacity,
@@ -55,7 +59,8 @@ std::size_t buildReadRegisters(DeviceModel model, std::uint8_t address, std::uin
  *
  * @param rx Readable buffer with the complete reply bytes.
  * @param rxLength Actual received length in bytes.
- * @param expected Retained FC03 request context from buildReadRegisters.
+ * @param expected Retained FC03 request context from buildReadRegisters. A span that
+ * buildReadRegisters rejects for the context's model yields INVALID_CONFIG.
  * @param words Writable output buffer, disjoint from rx, expected and error.
  * Exactly the requested words are assigned on success. They remain raw register values.
  * @param wordCapacity Capacity in 16-bit words, at least the requested count.

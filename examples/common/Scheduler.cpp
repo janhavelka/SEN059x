@@ -13,6 +13,81 @@ constexpr Status QUEUE_TIMEOUT{Err::TIMEOUT, 0, "Deadline expired before transmi
 constexpr Status CANCELLED{Err::ABORTED, 0, "Scheduled operation cancelled"};
 constexpr std::uint64_t MAINTENANCE_IDLE_US = 60000000;
 constexpr Status UNSUPPORTED_BAUD{Err::UNSUPPORTED, 0, "Baud rate unavailable on this host"};
+constexpr Status UNATTRIBUTED{Err::LINK_LOST, 0, "Endpoint attribution unresolved"};
+constexpr Status SETTLEMENT_REQUIRED{Err::BUS_BUSY, 0, "Wire settlement required"};
+
+std::uint64_t saturatingAdd(std::uint64_t a, std::uint64_t b) {
+  return a >= NO_WAKE - 1 - b ? NO_WAKE - 1 : a + b;  // UINT64_MAX stays reserved for no wake.
+}
+
+std::uint32_t serializationUs(std::uint32_t bytes, std::uint32_t baud) {
+  return (bytes * 10000000u + baud - 1) / baud;  // 8N1, ten bits per byte, at most 11 bytes.
+}
+
+std::uint32_t replyLength(const RequestContext& context) {
+  return context.function == FunctionCode::ReadHoldingRegisters ? 5u + 2u * context.countOrWriteWord
+                                                                : 8u;
+}
+
+std::uint8_t lengthBit(std::uint32_t length) {
+  switch (length) {
+    case 7:
+      return 1;
+    case 8:
+      return 2;
+    case 9:
+      return 4;
+    case 11:
+      return 8;
+    default:
+      return 0;
+  }
+}
+
+// Device allowance for one exchange: the SKU table 1 maxima for measurement words and the
+// owner's 50 ms per configuration word or write, whose device latency is unspecified.
+std::uint32_t deviceAllowanceUs(const RequestContext& context) {
+  if (context.function != FunctionCode::ReadHoldingRegisters) {
+    return 50000;
+  }
+  std::uint32_t deviceUs = 0;
+  for (std::uint16_t offset = 0; offset < context.countOrWriteWord; ++offset) {
+    MeasurementTiming timing;
+    if (measurementTiming(context.model,
+                          static_cast<MeasurementKind>(context.startRegister + offset), timing)) {
+      deviceUs += 1000u * timing.maxMs;
+    } else {
+      deviceUs += 50000;
+    }
+  }
+  return deviceUs;
+}
+
+struct MarkerSpan {
+  std::uint16_t reg;
+  std::uint16_t count;
+};
+
+// Attribution markers use documented measurement spans whose reply length differs from
+// every reply that may still arrive late. Real-time plus temperature is the first choice:
+// answered on the SEN0592 bench and the same two-word read appears in DFRobot's SEN0754
+// sample. Its words are discarded and never published.
+std::optional<MarkerSpan> markerSpan(std::uint8_t replyLengths) {
+  constexpr MarkerSpan SPANS[] = {{0x0101, 2}, {0x0102, 1}, {0x0100, 3}};
+  for (const auto span : SPANS) {
+    if (!(replyLengths & lengthBit(5u + 2u * span.count))) {
+      return span;
+    }
+  }
+  return std::nullopt;  // No distinct shape remains: attribution stays unresolved.
+}
+
+// One ranging cycle answers a marker: the processed maximum for 0x0100, else 140 ms.
+std::uint32_t markerAllowanceUs(const RequestContext& context) {
+  MeasurementTiming timing;
+  measurementTiming(context.model, static_cast<MeasurementKind>(context.startRegister), timing);
+  return 1000u * timing.maxMs;
+}
 
 bool sameEndpoint(Endpoint a, Endpoint b) {
   return a.address == b.address && a.bps == b.bps;
@@ -195,17 +270,8 @@ Status Scheduler::readBudget(std::size_t slot, std::uint16_t reg, std::uint16_t 
   if (!status) {
     return status;
   }
-  std::uint32_t deviceUs = 0;
-  for (std::uint16_t offset = 0; offset < count; ++offset) {
-    MeasurementTiming timing;
-    if (measurementTiming(context.model, static_cast<MeasurementKind>(reg + offset), timing)) {
-      deviceUs += 1000u * timing.maxMs;
-    } else {
-      deviceUs += 50000;  // Owner allowance per configuration word; device latency is unspecified.
-    }
-  }
   ExchangeTiming timing;
-  if (!exchangeTiming(context, target.baud, 100, 1000, deviceUs, timing)) {
+  if (!exchangeTiming(context, target.baud, 100, 1000, deviceAllowanceUs(context), timing)) {
     return INVALID;
   }
   budgetUs = timing.budgetUs;
@@ -532,9 +598,14 @@ Status Scheduler::beginVerification(Operation& op, ExchangeRequest request) {
 }
 
 void Scheduler::finishAttempt() {
+  if (markerActive_) {
+    finishMarker();
+    return;
+  }
   auto& op = *active_;
   active_ = nullptr;
-  const auto& wire = exchange_->result();
+  const auto wire = exchange_->result();  // A verification marker replaces the exchange.
+  counters_.discardedBytes += wire.discardedBeforeTx;
   const bool sent = wire.txAccepted != 0;
   // A retry that accepted zero bytes has a logical outcome but no new wire evidence.
   if (sent || op.result.attempts == 0) {
@@ -558,7 +629,15 @@ void Scheduler::finishAttempt() {
         config.missAck(writeToken_, status);
       }
       if (status) {
-        status = beginVerification(op, wire.request);
+        const auto& plan = config.operation();
+        verifyRequest_ = wire.request;
+        if (plan.setting == Setting::Baud && plan.intended.bps != plan.original.bps) {
+          // Keep the wire and DE in receive while the device switches its UART.
+          verifyAtUs_ = saturatingAdd(port_.nowUs(), BAUD_SWITCH_HOLDOFF_US);
+          active_ = &op;
+          return;
+        }
+        status = startVerification(op);
         if (status) {
           active_ = &op;
           return;
@@ -592,7 +671,7 @@ void Scheduler::finishAttempt() {
   if (retired) {
     cleanup = !wire.uartStatus || wire.request.scope == WriteScope::VendorSendOnly
                   ? wire.status
-                  : Status{Err::BUS_BUSY, 0, "Wire settlement required"};
+                  : SETTLEMENT_REQUIRED;
   }
   auto primary = wire.status.code == Err::ABORTED ? wire.status : status;
   if (op.retryOnce && op.result.attempts == 1 && sent && !wire.status &&
@@ -608,16 +687,275 @@ void Scheduler::finishAttempt() {
   }
   lastDiagnostics_ = DriverDiagnostics{wire, wire.completedUs - wire.startedUs, primary, cleanup};
   // A validated normal or exception reply consumes the only expected device response.
-  // After any other outcome with bytes accepted, preserve the old exchange and UART format.
-  if (!retired) {
+  // After any other outcome with bytes accepted, preserve the old exchange and UART format
+  // until the late-reply guard and settlement (see recover()).
+  if (retired) {
+    // A vendor send's echo would come from the isolated unit's own unicast endpoint.
+    const bool vendor = wire.request.scope == WriteScope::VendorSendOnly && op.result.write;
+    retire(wire, false, vendor ? std::optional{op.result.write->original} : std::nullopt);
+  } else {
     exchange_.reset();
   }
+}
+
+void Scheduler::finishHoldoff(Status status) {
+  auto& op = *active_;
+  active_ = nullptr;
+  verifyAtUs_.reset();
+  const auto wire = exchange_->result();  // The acknowledged FC06. No request is outstanding.
+  complete(op, status, port_.nowUs());
+  auto primary = status;
+  if (op.result.write && op.result.write->primary) {
+    primary = *op.result.write->primary;
+  }
+  lastDiagnostics_ = DriverDiagnostics{wire, wire.completedUs - wire.startedUs, primary, Ok()};
+  exchange_.reset();
+}
+
+// The verification FC03 obeys the same attribution rule as any request: a quarantined
+// intended endpoint first answers a marker. Settlement never confirms the setting.
+Status Scheduler::startVerification(Operation& op) {
+  const auto intended = bindings_[op.binding].configuration.operation().intended;
+  for (const auto& entry : quarantine_) {
+    if (entry && sameEndpoint(entry->endpoint, intended)) {
+      // The write keeps its FC06 request identity; the marker carries the moved generation.
+      const auto generation = op.result.exchange.request.bindingGeneration;
+      const auto status = startMarker(op, intended, entry->replyLengths);
+      op.result.exchange.request.bindingGeneration = generation;
+      markerForVerification_ = status.ok();
+      return status;
+    }
+  }
+  return beginVerification(op, verifyRequest_);
+}
+
+Status Scheduler::startMarker(Operation& op, Endpoint at, std::uint8_t replyLengths) {
+  auto& request = op.result.exchange.request;
+  auto& binding = bindings_[op.binding];
+  if (request.bindingGeneration != binding.generation()) {
+    return CANCELLED;
+  }
+  if (!port_.supportsBaud(at.bps)) {
+    return UNSUPPORTED_BAUD;
+  }
+  if (binding.configuration.possibleEndpoint() &&
+      isMeasurementRegister(request.context.model, request.context.startRegister)) {
+    return {Err::DISALLOWED, 0, "Read endpoint is uncertain"};
+  }
+  const auto span = markerSpan(replyLengths);
+  if (!span) {
+    return UNATTRIBUTED;
+  }
+  std::array<std::uint8_t, 8> frame;
+  ExchangeRequest marker;
+  if (!buildReadRegisters(*binding.target.model, at.address, span->reg, span->count, frame.data(),
+                          frame.size(), marker.context, binding.target.policy)) {
+    return INVALID;
+  }
+  ExchangeTiming timing;
+  if (!exchangeTiming(marker.context, at.bps, 100, 1000, markerAllowanceUs(marker.context),
+                      timing)) {
+    return INVALID;
+  }
+  auto status = selectEndpoint(binding, at);
+  if (!status) {
+    return status;
+  }
+  request.bindingGeneration = binding.generation();
+  marker.operationId = request.operationId;
+  marker.bindingGeneration = binding.generation();
+  marker.baud = at.bps;
+  // The marker never outlives the waiting ticket's exclusive deadline.
+  marker.deadlineUs = std::min(saturatingAdd(port_.nowUs(), timing.budgetUs), request.deadlineUs);
+  marker.schedulerTicket = request.schedulerTicket;
+  // A private health record keeps marker outcomes out of the binding's device health.
+  markerHealth_.bind(*binding.target.model, at.address, 5, binding.target.policy);
+  exchange_.emplace(port_, rx_.data(), rx_.size());
+  status = exchange_->begin(marker, markerHealth_);
+  if (status) {
+    markerActive_ = true;
+    markerEndpoint_ = at;
+  }
+  return status;
+}
+
+void Scheduler::finishMarker() {
+  markerActive_ = false;
+  auto& op = *active_;
+  const auto wire = exchange_->result();
+  const auto now = port_.nowUs();
+  const bool sent = wire.txAccepted != 0;
+  counters_.discardedBytes += wire.discardedBeforeTx;
+  if (sent) {
+    stats_.recordAttemptError(wire.status);
+  }
+  const bool verification = markerForVerification_;
+  markerForVerification_ = false;
+  if (wire.status && verification) {
+    unquarantine(markerEndpoint_);
+    const auto status = beginVerification(op, verifyRequest_);
+    if (!status) {
+      finishHoldoff(status);  // Ends the write with its ACK and no readback.
+    }
+    return;
+  }
+  if (wire.status) {
+    // The distinct reply proves the device has passed every earlier request at this endpoint.
+    unquarantine(markerEndpoint_);
+    exchange_.reset();
+    lastDiagnostics_ =
+        DriverDiagnostics{wire, wire.completedUs - wire.startedUs, wire.status, Ok()};
+    const auto status = startAttempt(op);
+    if (!status) {
+      exchange_.reset();
+      active_ = nullptr;
+      op.result.queueExpired =
+          status.code == Err::TIMEOUT && port_.nowUs() >= op.result.exchange.request.deadlineUs;
+      complete(op, status, port_.nowUs());
+    }
+    return;
+  }
+  ++counters_.markerFailures;
+  active_ = nullptr;
+  needsDrain_ = sent && !wire.txDrained;
+  Status cleanup = Ok();
+  if (sent) {
+    // Neither a timeout nor an exception identifies the marker; keep the endpoint quarantined.
+    cleanup = SETTLEMENT_REQUIRED;
+    retire(wire, true);
+  } else {
+    exchange_.reset();
+  }
+  complete(op, wire.status.code == Err::ABORTED ? wire.status : UNATTRIBUTED, now, cleanup);
+  lastDiagnostics_ =
+      DriverDiagnostics{wire, wire.completedUs - wire.startedUs, wire.status, cleanup};
+}
+
+void Scheduler::retire(const ExchangeResult& wire, bool marker, std::optional<Endpoint> responder) {
+  const auto& context = wire.request.context;
+  std::uint32_t interCharacterUs = 0, closureUs = 0;
+  rtuTiming(wire.request.baud, interCharacterUs, closureUs);
+  const auto reply = responder ? 8u : replyLength(context);
+  const auto allowance = marker ? markerAllowanceUs(context) : deviceAllowanceUs(context);
+  guardSpanUs_ = std::uint64_t{allowance} + serializationUs(reply, wire.request.baud) + closureUs;
+  guardUntil_.reset();
+  if (!needsDrain_) {
+    // The terminal follows DE release, so it is the epoch of the possible late reply.
+    guardUntil_ = saturatingAdd(wire.completedUs, guardSpanUs_);
+  }
+  retiredEndpoint_ = responder.value_or(Endpoint{context.address, wire.request.baud});
+  retiredReplyLength_ = lengthBit(reply);
+  retiredQuarantines_ = responder || wire.request.scope == WriteScope::Addressed;
+  retiredMarker_ = marker;
+}
+
+bool Scheduler::live(const std::optional<QuarantinedEndpoint>& entry) const {
+  return entry && port_.nowUs() - entry->settledUs < LATE_REPLY_HORIZON_US;
+}
+
+bool Scheduler::settle(bool quarantine) {
+  if (quarantine) {
+    std::optional<QuarantinedEndpoint>* slot = nullptr;
+    for (auto& entry : quarantine_) {
+      if (entry && sameEndpoint(entry->endpoint, retiredEndpoint_)) {
+        slot = &entry;
+        if (!live(entry)) {
+          entry->replyLengths = 0;  // Its earlier replies are past the horizon.
+        }
+      }
+    }
+    for (std::size_t i = 0; !slot && i < quarantine_.size(); ++i) {
+      if (!live(quarantine_[i])) {
+        quarantine_[i] = QuarantinedEndpoint{retiredEndpoint_};
+        slot = &quarantine_[i];
+      }
+    }
+    if (!slot) {
+      return false;  // Fail closed: never evict unresolved evidence; wait for an expiry.
+    }
+    (*slot)->replyLengths |= retiredReplyLength_;
+    (*slot)->settledUs = port_.nowUs();
+  }
+  exchange_.reset();
+  guardUntil_.reset();
+  retiredMarker_ = false;
+  ++counters_.settlements;
+  return true;
+}
+
+void Scheduler::unquarantine(Endpoint at) {
+  for (auto& entry : quarantine_) {
+    if (entry && sameEndpoint(entry->endpoint, at)) {
+      entry.reset();
+    }
+  }
+}
+
+bool Scheduler::quarantined(Endpoint at) const {
+  return std::any_of(quarantine_.begin(), quarantine_.end(), [this, at](const auto& entry) {
+    return live(entry) && sameEndpoint(entry->endpoint, at);
+  });
+}
+
+std::array<std::optional<QuarantinedEndpoint>, Scheduler::QUARANTINE> Scheduler::quarantine()
+    const {
+  auto entries = quarantine_;
+  for (auto& entry : entries) {
+    if (!live(entry)) {
+      entry.reset();
+    }
+  }
+  return entries;
+}
+
+std::uint64_t Scheduler::attributionBudgetUs(std::size_t slot,
+                                             std::optional<Endpoint> endpoint) const {
+  const auto target = localTarget(slot);
+  if (!target.model) {
+    return 0;
+  }
+  const auto at = endpoint.value_or(Endpoint{target.address, target.baud});
+  for (const auto& entry : quarantine_) {
+    if (live(entry) && sameEndpoint(entry->endpoint, at)) {
+      const auto span = markerSpan(entry->replyLengths);
+      std::array<std::uint8_t, 8> frame;
+      RequestContext context;
+      ExchangeTiming timing;
+      if (span &&
+          buildReadRegisters(*target.model, at.address, span->reg, span->count, frame.data(),
+                             frame.size(), context, target.policy) &&
+          exchangeTiming(context, at.bps, 100, 1000, markerAllowanceUs(context), timing)) {
+        return timing.budgetUs;
+      }
+    }
+  }
+  return 0;
+}
+
+std::optional<std::uint64_t> Scheduler::guardUntilUs() const {
+  return exchange_ && !active_ ? guardUntil_ : std::nullopt;
+}
+
+std::uint64_t Scheduler::retiredWake() const {
+  if (!exchange_ || active_) {
+    return NO_WAKE;
+  }
+  // Poll a failed drain, the guard end and then quiet-line checks at closure spacing.
+  std::uint32_t interCharacterUs = 0, closureUs = 0;
+  rtuTiming(exchange_->result().request.baud, interCharacterUs, closureUs);
+  const auto now = port_.nowUs();
+  const auto poll = saturatingAdd(now, closureUs);
+  return guardUntil_ && *guardUntil_ > now ? std::min(poll, *guardUntil_) : poll;
 }
 
 bool Scheduler::cancel(std::uint64_t ticket) {
   for (auto& op : operations_) {
     if (op.result.ticket == ticket) {
       if (op.state == State::Active) {
+        if (verifyAtUs_ && active_ == &op) {
+          finishHoldoff(CANCELLED);  // The ACK was consumed; no request is outstanding.
+          return true;
+        }
         exchange_->cancel();
         finishAttempt();
         return true;
@@ -701,14 +1039,30 @@ std::uint64_t Scheduler::service() {
       complete(op, QUEUE_TIMEOUT, now);
     }
   }
+  if (!settled() && !active_) {
+    settleRetired();
+  }
   if (settled()) {
     const auto next = nextOperation();
     if (!next) {
       return NO_WAKE;
     }
     auto* op = &operations_[*next];
+    // Every exchange first discards unsolicited RX and waits for a quiet line at its rate.
+    const auto& queued = op->result.exchange.request;
     nextBinding_ = (op->binding + 1) % BINDINGS;
-    const auto status = startAttempt(*op);
+    const Endpoint wireTarget = op->result.write ? op->result.write->original
+                                                 : Endpoint{queued.context.address, queued.baud};
+    std::optional<QuarantinedEndpoint> pending;
+    if (queued.scope == WriteScope::Addressed) {
+      for (const auto& entry : quarantine_) {
+        if (live(entry) && sameEndpoint(entry->endpoint, wireTarget)) {
+          pending = entry;
+        }
+      }
+    }
+    const auto status =
+        pending ? startMarker(*op, wireTarget, pending->replyLengths) : startAttempt(*op);
     if (!status) {
       exchange_.reset();
       op->result.queueExpired =
@@ -720,17 +1074,38 @@ std::uint64_t Scheduler::service() {
     op->state = State::Active;
   }
   if (!active_) {
-    return queueWake(NO_WAKE);  // Retired wire ownership survives taking/cancelling a result.
+    // Retired wire ownership survives taking/cancelling a result.
+    return queueWake(retiredWake());
+  }
+  if (verifyAtUs_) {
+    const auto deadline = active_->result.exchange.request.deadlineUs;
+    if (port_.nowUs() >= deadline) {
+      finishHoldoff({Err::TIMEOUT, 0, "Deadline expired during the baud holdoff"});
+      return queueWake(NO_WAKE);
+    }
+    if (port_.nowUs() < *verifyAtUs_) {
+      return queueWake(std::min(*verifyAtUs_, deadline));
+    }
+    verifyAtUs_.reset();
+    const auto status = startVerification(*active_);
+    if (!status) {
+      finishHoldoff(status);
+      return queueWake(NO_WAKE);
+    }
   }
   const bool alreadySent = exchange_->result().txAccepted != 0;
   const bool alreadyDrained = exchange_->result().txDrained;
   auto wake = exchange_->service();
   const auto& wire = exchange_->result();
   if (!alreadySent && wire.txAccepted) {
-    if (active_->retryOnce && active_->result.attempts > 0) {
-      stats_.recordRetry();
+    if (markerActive_) {
+      ++counters_.markers;
+    } else {
+      if (active_->retryOnce && active_->result.attempts > 0) {
+        stats_.recordRetry();
+      }
+      ++active_->result.attempts;
     }
-    ++active_->result.attempts;
     if (physicalAttempts_ != std::numeric_limits<std::uint64_t>::max()) {
       ++physicalAttempts_;
     }
@@ -751,12 +1126,17 @@ std::uint64_t Scheduler::service() {
   }
   if (exchange_->done()) {
     finishAttempt();
-    wake = active_ ? port_.nowUs() : NO_WAKE;
+    // A retired wire needs its own guard and quiet-check wakes even with nothing queued.
+    wake = active_ ? port_.nowUs() : retiredWake();
   }
   return queueWake(wake);
 }
 
 bool Scheduler::recover() {
+  return settleRetired();
+}
+
+bool Scheduler::settleRetired() {
   if (!exchange_ || active_) {
     return settled();
   }
@@ -765,47 +1145,87 @@ bool Scheduler::recover() {
     if (port_.txDrained(drained) && drained) {
       port_.setTransmit(false);
       needsDrain_ = false;
+      guardUntil_ = saturatingAdd(port_.nowUs(), guardSpanUs_);
     }
     return false;
   }
   const auto& retired = exchange_->result();
-  if (retired.txAccepted != 8 || retired.request.scope == WriteScope::VendorSendOnly) {
-    return false;  // No attributable reply can settle a partial request or a vendor send.
-  }
-  if (!port_.recoveryReady()) {
-    return false;
-  }
-  const auto batch = port_.read(rx_.data(), rx_.size());
-  if (!batch.uartStatus || batch.origin != AckOrigin::Device || !batch.wireFrameStarted ||
-      !batch.wireFrameClosed || batch.overflow || batch.copied != batch.total ||
-      batch.copied > rx_.size()) {
-    return false;
-  }
+  const auto now = port_.nowUs();
   std::uint32_t interCharacterUs = 0, closureUs = 0;
   rtuTiming(retired.request.baud, interCharacterUs, closureUs);
-  if (batch.wireGapUs && *batch.wireGapUs > interCharacterUs) {
+  if (guardUntil_ && now < *guardUntil_) {
+    // Only a whole frame that the port has framed is examined, so a late reply is never split.
+    if (!port_.recoveryReady()) {
+      return false;
+    }
+    const auto batch = port_.read(rx_.data(), rx_.size());
+    bool attributable = retired.txAccepted == 8 && retired.request.scope == WriteScope::Addressed &&
+                        batch.uartStatus && batch.origin == AckOrigin::Device &&
+                        batch.wireFrameStarted && batch.wireFrameClosed && !batch.overflow &&
+                        batch.copied == batch.total && batch.copied <= rx_.size() &&
+                        !(batch.wireGapUs && *batch.wireGapUs > interCharacterUs);
+    if (attributable) {
+      Status status;
+      if (retired.request.context.function == FunctionCode::WriteSingleRegister) {
+        WriteResponseError error{};
+        status = parseWriteSingleRegister(rx_.data(), batch.copied, retired.request.context, error);
+      } else {
+        decltype(ExchangeResult::words) discarded;
+        ReadResponseError error{};
+        status = validateReadResponseExpected(rx_.data(), batch.copied, retired.request.context,
+                                              discarded.data(), discarded.size(), error);
+      }
+      // An exception carries no reply length, so it cannot identify a retired marker.
+      attributable = status || (status.code == Err::EXCEPTION && !retiredMarker_);
+    }
+    if (attributable) {
+      // The sole expected reply arrived; nothing more can follow it from this endpoint.
+      const bool marker = retiredMarker_;
+      const auto at = retiredEndpoint_;
+      settle(false);
+      if (marker) {
+        unquarantine(at);
+      }
+      return true;
+    }
+    if (batch.total || batch.overflow || !batch.uartStatus) {
+      counters_.discardedBytes += batch.total;
+      lastRxUs_ = port_.nowUs();
+    }
     return false;
   }
-  Status status;
-  if (retired.request.context.function == FunctionCode::WriteSingleRegister) {
-    WriteResponseError error{};
-    status = parseWriteSingleRegister(rx_.data(), batch.copied, retired.request.context, error);
-  } else {
-    decltype(ExchangeResult::words) discarded;
-    ReadResponseError error{};
-    status = validateReadResponseExpected(rx_.data(), batch.copied, retired.request.context,
-                                          discarded.data(), discarded.size(), error);
+  // After the guard, discard everything until one closure of silence with an empty FIFO.
+  const auto batch = port_.read(rx_.data(), 0);
+  if (batch.total || batch.overflow || !batch.uartStatus) {
+    counters_.discardedBytes += batch.total;
+    lastRxUs_ = port_.nowUs();
+    return false;
   }
-  if (status || status.code == Err::EXCEPTION) {
-    exchange_.reset();
+  if (batch.wireFrameClosed ||
+      (batch.allowForegroundClosure && (!lastRxUs_ || now - *lastRxUs_ >= closureUs))) {
+    return settle(retiredQuarantines_);
   }
-  return settled();
+  return false;
 }
 
 bool Scheduler::recoverIsolated() {
   if (exchange_ && !active_ && port_.confirmIsolation(exchange_->result().request)) {
-    exchange_.reset();
+    const auto at = retiredEndpoint_;
     needsDrain_ = false;
+    settle(false);
+    unquarantine(at);
+  } else if (!exchange_) {
+    // The wire already settled; confirmed isolation can still retire a quarantined endpoint.
+    for (auto& entry : quarantine_) {
+      if (live(entry)) {
+        ExchangeRequest retired;
+        retired.context.address = entry->endpoint.address;
+        retired.baud = entry->endpoint.bps;
+        if (port_.confirmIsolation(retired)) {
+          entry.reset();
+        }
+      }
+    }
   }
   return settled();
 }

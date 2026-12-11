@@ -3,6 +3,20 @@
 #include "SEN059x/ReadCodec.h"
 
 namespace SEN059x {
+namespace {
+
+// Status words that DFRobot documents for 0x0100, 0x0101 and 0x010A on the related SEN0754
+// ("no object detected" and co-frequency interference). A DYP-A22 specification lists both.
+constexpr std::uint16_t NO_TARGET_WORD = 0xFFFD;
+constexpr std::uint16_t INTERFERENCE_WORD = 0xFFFE;
+
+// Only the SEN0592 rows observed on the bench (2026-12-11) classify the no-target word.
+bool isObservedNoTarget(DeviceModel model, MeasurementKind kind, std::uint16_t word) {
+  return model == DeviceModel::SEN0592 && word == NO_TARGET_WORD &&
+         (kind == MeasurementKind::RealTimeDistance || kind == MeasurementKind::EchoTime);
+}
+
+}  // namespace
 
 std::size_t buildMeasurementRead(DeviceModel model, std::uint8_t address, MeasurementKind kind,
                                  std::uint8_t* tx, std::size_t txCapacity, MeasurementRequest& out,
@@ -37,6 +51,7 @@ Status decodeMeasurementResponse(const std::uint8_t* rx, std::size_t rxLength,
   result.completedMs = completedMs;
   result.timeValid = timeValid;
   result.quality = MeasurementQuality::Usable;
+  const bool noTarget = isObservedNoTarget(request.model, result.kind, word);
   switch (result.kind) {
     case MeasurementKind::ProcessedDistance:
     case MeasurementKind::RealTimeDistance: {
@@ -44,7 +59,9 @@ Status decodeMeasurementResponse(const std::uint8_t* rx, std::size_t rxLength,
       const bool inProfile = request.model == DeviceModel::SEN0591 ? word >= 20 && word <= 3000
                                                                    : word >= 30 && word <= 5000;
       result.unit = MeasurementUnit::Millimetres;
-      if (inProfile) {
+      if (noTarget) {
+        result.quality = MeasurementQuality::NoTarget;
+      } else if (inProfile) {
         result.value = word;
       } else {
         result.quality = MeasurementQuality::OutOfProfile;
@@ -65,7 +82,13 @@ Status decodeMeasurementResponse(const std::uint8_t* rx, std::size_t rxLength,
       break;
     case MeasurementKind::EchoTime:
       result.unit = MeasurementUnit::Microseconds;
-      result.value = word;
+      if (noTarget) {
+        result.quality = MeasurementQuality::NoTarget;
+      } else if (word == NO_TARGET_WORD || word == INTERFERENCE_WORD) {
+        result.quality = MeasurementQuality::OutOfProfile;  // A status word, not a duration.
+      } else {
+        result.value = word;
+      }
       break;
   }
   out = result;

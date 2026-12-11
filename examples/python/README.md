@@ -18,6 +18,8 @@ python -m pip install pyserial
 python examples/python/sen059x_console.py --port COM7 --command "model SEN0591" --command "read realtime" --timeout 2 --json > run.json
 ```
 
+`sen059x_console.py` i `sen059x_live.py` nastaví signály DTR a RTS do neaktivního stavu ještě před otevřením portu konzole. Výchozí otevření v pyserial oba signály aktivuje. Na ESP32-S3 s nativní USB konzolí (USB-Serial-JTAG) to desku restartuje, změní identifikátor spuštění `boot` a zruší výběr modelu. S neaktivními signály deska pokračuje v běžícím firmwaru. Pro záměrný restart použij tlačítko reset na desce. Sonda `sen059x_probe.py` pro USB–RS485 adaptér ponechává výchozí chování pyserial, protože některé adaptéry řídí signálem RTS směr přenosu.
+
 Každý příkaz má vlastní časový limit v sekundách od zahájení zápisu do konečné odpovědi. Přijetí operace samo o sobě nepotvrzuje měření. Při ztrátě spojení nebo chybějící odpovědi může být účinek neznámý. Pokud má předchozí JSON výpis jeden takový požadavek, po obnovení spojení spusť pasivní kontrolu s novou relací:
 
 ```sh

@@ -56,6 +56,8 @@ def endpoints(executable, model, machine, transcript):
         write = script.command(f"setbaud {rate} confirm")
         frame = request(1, 6, 0x0201, word)
         script.reply(frame)
+        if rate != baud:
+            script.step("tick 100000")  # Owner holdoff before the FC03 at the new rate.
         done = script.reply(read_reply(1, word))
         expected.extend([(baud, frame), (rate, request(1, 3, 0x0201, 1))])
         verified.append((write, done, word))

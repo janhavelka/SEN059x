@@ -29,8 +29,12 @@ reserves the first second for sensor startup and requires explicit SKU
 selection. The adapter owns the UART2 FIFO and samples its receiver state,
 sticky error flags and TX shifter. An ordinary buffered read provides no
 per-byte timestamps or proof that a matching FC06 came from the device.
-A timed-out transfer can keep the bus busy until a qualified late frame
-settles it. Partial TX requires external recovery. [Hardware ratings](reference/hardware.md)
+A timed-out transfer keeps the bus reserved for a late-reply guard. A
+qualified late frame settles it earlier. Otherwise the bus settles after the
+guard on a quiet line, and the next request to that endpoint first sends an
+attribution marker. A partial send settles the same way. Only a TX drain
+that never completes keeps the bus unavailable. [Hardware ratings](reference/hardware.md) ·
+[Late-reply guard and marker](reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
 ## Build the package consumers
 

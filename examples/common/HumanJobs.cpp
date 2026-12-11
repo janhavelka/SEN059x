@@ -29,6 +29,13 @@ Status writeBudget(const TargetSelection& target, const ConfigurationOperation& 
       return {Err::INVALID_CONFIG, 0, "Invalid readback timing"};
     }
     budgetUs += timing.budgetUs;
+    if (plan.intended.bps != plan.original.bps) {
+      budgetUs += BAUD_SWITCH_HOLDOFF_US;  // Owner holds the wire before the new-rate FC03.
+    }
+  } else {
+    // The send waits for a quiet line, listens through its reply window and then needs one
+    // closure of silence. Allow both closures and 5 ms of polling latency on a board.
+    budgetUs += 2u * timing.closureUs + 5000;
   }
   return Ok();
 }
@@ -116,7 +123,20 @@ Status HumanConsole::submitStep(Job& job, std::uint64_t now, const Configuration
   if (job.budgetUs >= NO_WAKE - now) {
     return CLOCK_LIMIT;
   }
-  job.deadlineUs = now + job.budgetUs;
+  // A quarantined endpoint first needs the owner's attribution marker. A write may meet one
+  // at its original endpoint and another before readback at its intended endpoint.
+  // Vendor sends never send a marker.
+  const bool vendor = plan && plan->scope == WriteScope::VendorSendOnly;
+  auto attributionUs = vendor ? 0 : owner_.attributionBudgetUs(0);
+  if (plan && !vendor &&
+      (plan->intended.address != plan->original.address ||
+       plan->intended.bps != plan->original.bps)) {
+    attributionUs += owner_.attributionBudgetUs(0, plan->intended);
+  }
+  if (attributionUs >= NO_WAKE - now - job.budgetUs) {
+    return CLOCK_LIMIT;
+  }
+  job.deadlineUs = now + job.budgetUs + attributionUs;
   const auto step = job.completed + job.failed + 1;
   if (plan) {
     return owner_.submitWrite(0, plan->setting, plan->desired, grantSession(), job.id, step,
@@ -395,6 +415,13 @@ void HumanConsole::showWriteResult(const ScheduledResult& result) {
       }
     }
     append("\n");
+    if (wire.vendorResponder) {
+      append("[I] Vendor reply: FC06 echo from address ");
+      number(*wire.vendorResponder);
+      append(" (diagnostic only)\n");
+    } else {
+      info("Vendor reply: none qualified");
+    }
     info("Use a separate addressed config read to observe the setting.");
   } else {
     statusLine("[I] FC06 ACK ", write.ackStatus);

@@ -55,12 +55,13 @@ def write_fault(profile, sku, fault, emit):
             pending = s.step(f"tick {remaining - 1}")
             remaining = 1
         end = s.step(f"tick {remaining}")
+    if fault in ("lost-ack", "cancel-drain", "verification-expiry"):
+        # A qualified late reply inside the late-reply guard settles the retired exchange
+        # attributably, so the next request needs no attribution marker.
+        s.reply(read_reply(1, 750) if ack else WRITE)
     s.step("tick 2000000")
     after = s.command("settings")
     cached = s.command("latest realtime")
-    if fault in ("lost-ack", "cancel-drain", "verification-expiry"):
-        # Settle the retired exchange with a qualified late reply before the next request.
-        s.reply(read_reply(1, 750) if ack else WRITE)
     retry = s.command("read realtime")
     resumed = s.reply(read_reply(1, 752))
     s.run()

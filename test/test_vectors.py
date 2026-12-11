@@ -188,14 +188,34 @@ class TestProbePresentation(unittest.TestCase):
                 with self.subTest(model=model, mode=mode):
                     for valid in (minimum, maximum):
                         self.assertEqual(sensor.format_measurement(model, mode, valid), f'{valid} mm')
-                    for invalid in (minimum - 1, maximum + 1, 0xFFFD, 0xFFFE, 0xFFFF):
+                    for invalid in (minimum - 1, maximum + 1, 0xFFFE, 0xFFFF):
                         self.assertEqual(sensor.format_measurement(model, mode, invalid),
                                          'out-of-profile distance')
             for word, temperature in ((0, '0.0 °C'), (300, '30.0 °C'), (650, '65.0 °C'),
                                       (299, 'unexpected temperature quantization'),
                                       (651, 'ambiguous temperature'), (0xFFFF, 'ambiguous temperature')):
                 self.assertEqual(sensor.format_measurement(model, 'temperature', word), temperature)
-            self.assertEqual(sensor.format_measurement(model, 'echo', 0xFFFF), '65535 us')
+            for word in (0, 28750, 40000, 0xFFFC, 0xFFFF):
+                self.assertEqual(sensor.format_measurement(model, 'echo', word), f'{word} us')
+
+    def test_status_word_matrix(self):
+        # Only the SEN0592 bench rows (real-time and echo 0xFFFD) report no target. Echo
+        # 0xFFFD and 0xFFFE are status words elsewhere; distances keep their rating check.
+        cases = {
+            ('SEN0592', 'realtime', 0xFFFD): 'no target (0xFFFD)',
+            ('SEN0592', 'echo', 0xFFFD): 'no target (0xFFFD)',
+            ('SEN0592', 'processed', 0xFFFD): 'out-of-profile distance',
+            ('SEN0592', 'echo', 0xFFFE): 'echo status word 0xFFFE',
+            ('SEN0591', 'realtime', 0xFFFD): 'out-of-profile distance',
+            ('SEN0591', 'processed', 0xFFFD): 'out-of-profile distance',
+            ('SEN0591', 'echo', 0xFFFD): 'echo status word 0xFFFD',
+            ('SEN0591', 'echo', 0xFFFE): 'echo status word 0xFFFE',
+            ('SEN0591', 'temperature', 0xFFFD): 'ambiguous temperature',
+            ('SEN0592', 'temperature', 0xFFFD): 'ambiguous temperature',
+        }
+        for (model, mode, word), text in cases.items():
+            with self.subTest(model=model, mode=mode, word=hex(word)):
+                self.assertEqual(sensor.format_measurement(model, mode, word), text)
 
     def test_cli_trace_labels_and_host_elapsed(self):
         frame = bytes.fromhex('01 03 02 02 EF F8 A8')

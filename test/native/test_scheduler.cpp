@@ -220,7 +220,10 @@ void lastSchedulableDeadline() {
   CHECK(t.owner.submit(0, TEMP, 2, 0, UINT64_MAX, false, refused).code == Err::INVALID_CONFIG);
   CHECK(refused == 123);
   const auto queued = t.submit(0, TEMP, 2, 0, UINT64_MAX - 1);
-  CHECK(t.poll(t.port.time) == UINT64_MAX - 1);
+  CHECK(!t.owner.guardUntilUs());  // The guard starts once the cancelled request drains.
+  CHECK(t.poll(t.port.time) <= UINT64_MAX - 1);
+  // The retired wire's guard saturates below the reserved no-wake value.
+  CHECK(t.owner.guardUntilUs() == UINT64_MAX - 1);
   CHECK(t.poll(UINT64_MAX - 1) == UINT64_MAX);
   CHECK(t.collect(queued).queueExpired && t.owner.physicalAttempts() == 1);
 }

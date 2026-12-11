@@ -42,6 +42,44 @@ def write_result(key, word, *, vendor=False):
     return data
 
 
+class ClosedSerial:
+    """Stand-in for an unopened pyserial Serial. Records public attribute writes and open()."""
+
+    created = []
+
+    def __init__(self, *args, **kwargs):
+        self._events = [("Serial", args, kwargs)]
+        self._closed = False
+        ClosedSerial.created.append(self)
+
+    def __setattr__(self, name, value):
+        if not name.startswith("_"):
+            self._events.append((name, value))
+        super().__setattr__(name, value)
+
+    def open(self):
+        self._events.append(("open",))
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        self._closed = True
+
+
+def opened_without_reset(test, port, name="fixture", baud=115200):
+    """Check one open() with the endpoint set and both modem lines low beforehand."""
+    events = port._events
+    test.assertEqual(events[0], ("Serial", (), {}))
+    test.assertEqual(events.count(("open",)), 1)
+    opened = events.index(("open",))
+    before = dict(events[1:opened])
+    test.assertEqual(before, dict(port=name, baudrate=baud, timeout=0, dtr=False, rts=False))
+    test.assertIs(before["dtr"], False)
+    test.assertIs(before["rts"], False)
+    test.assertFalse({"port", "baudrate", "dtr", "rts"} & {event[0] for event in events[opened + 1:]})
+
+
 class Port:
     """Deliver queued chunks, then stall until the caller's read timeout."""
 
@@ -84,41 +122,33 @@ class ConsoleTests(unittest.TestCase):
             self.assertIn(value, human)
 
     def test_explicit_serial_port_runs_same_dispatcher_exchange(self):
-        class FakeSerial:
+        class FakeSerial(ClosedSerial):
             def __init__(self):
-                self.steps = iter(EXCHANGES)
-                self.rx = b""
-                self.writes = []
-                self.closed = False
-
-            def __enter__(self):
-                return self
-
-            def __exit__(self, *exc):
-                self.closed = True
+                super().__init__()
+                self._steps = iter(EXCHANGES)
+                self._rx = b""
+                self._writes = []
 
             def write(self, data):
-                step = next(self.steps)
-                self.writes.append(data)
+                if ("open",) not in self._events:
+                    raise OSError("write before open")
+                step = next(self._steps)
+                self._writes.append(data)
                 if data != (step["command"] + "\n").encode():
                     raise OSError("unexpected console write")
-                self.rx = step["output"].encode()
+                self._rx = step["output"].encode()
                 return len(data)
 
             @property
             def in_waiting(self):
-                return len(self.rx)
+                return len(self._rx)
 
             def read(self, size):
-                chunk, self.rx = self.rx[:size], self.rx[size:]
+                chunk, self._rx = self._rx[:size], self._rx[size:]
                 return chunk
 
-        port = FakeSerial()
-        def open_port(name, baud, timeout):
-            self.assertEqual((name, baud, timeout), ("fixture", 115200, 0))
-            return port
-
-        with patch.dict(sys.modules, serial=SimpleNamespace(Serial=open_port)):
+        ClosedSerial.created.clear()
+        with patch.dict(sys.modules, serial=SimpleNamespace(Serial=FakeSerial)):
             with patch.object(console.secrets, "token_hex", return_value="bench_A"):
                 with contextlib.redirect_stdout(io.StringIO()) as output:
                     code = console.main(["--port", "fixture", "--command", "model SEN0592",
@@ -126,8 +156,11 @@ class ConsoleTests(unittest.TestCase):
         report = json.loads(output.getvalue())
         self.assertEqual((code, report["fixture"]), (0, "serial-console"))
         self.assertEqual(report["results"][-1]["data"], DONE["data"])
-        self.assertEqual(len(port.writes), 3)
-        self.assertTrue(port.closed)
+        self.assertEqual(len(ClosedSerial.created), 1)
+        port = ClosedSerial.created[0]
+        opened_without_reset(self, port)
+        self.assertEqual(len(port._writes), 3)
+        self.assertTrue(port._closed)
         self.assertGreater(port.timeout, 0)
         self.assertLessEqual(port.timeout, 2.001)  # Whole-request budget, allowing clock rounding.
         self.assertEqual(port.write_timeout, 2)
@@ -456,12 +489,15 @@ class ConsoleTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "old.json"
             path.write_text(json.dumps({"results": [old]}), encoding="utf-8")
-            with patch.dict(sys.modules, serial=SimpleNamespace(Serial=lambda *a, **kw: contextlib.nullcontext(port))), \
+            ClosedSerial.created.clear()
+            with patch.dict(sys.modules, serial=SimpleNamespace(Serial=ClosedSerial)), \
                     patch.object(console, "SerialStream", return_value=port), \
                     patch.object(console.secrets, "token_hex", return_value="bench_A"), \
                     contextlib.redirect_stderr(io.StringIO()) as error, self.assertRaises(SystemExit) as stopped:
                 console.main(["--port", "fixture", "--reconcile", str(path), "--json"])
         self.assertEqual(stopped.exception.code, 1)
+        opened_without_reset(self, ClosedSerial.created[0])
+        self.assertTrue(ClosedSerial.created[0]._closed)
         self.assertIn("saved command", error.getvalue())
         self.assertEqual(port.writes, [b"@1 session bench_A\n"])
 

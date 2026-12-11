@@ -1,11 +1,15 @@
 #!/usr/bin/env python3
-"""Run one explicitly selected case on an identified sensor via its board console."""
+"""Run one explicitly selected case on an identified sensor via its board console.
+
+The console port opens with DTR and RTS held low, so the board keeps its running firmware,
+boot ID and model selection. Use the board's reset button for a deliberate restart.
+"""
 
 import argparse
 import json
 import sys
 
-from sen059x_console import BAUD_RATES, REGISTERS, Console, SerialStream, require
+from sen059x_console import BAUD_RATES, REGISTERS, Console, SerialStream, open_console_port, require
 
 
 # Schema-1 config read values emitted by settingWordDescription in SettingDescriptors.cpp.
@@ -166,7 +170,8 @@ def run(client, args, journal):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True, help="example board console at 115200 baud")
+    parser.add_argument("--port", required=True,
+                        help="example board console at 115200 baud, opened without a DTR/RTS reset")
     parser.add_argument("--fixture", required=True, help="physical unit and fixture identifier")
     parser.add_argument("--model", required=True, choices=("SEN0591", "SEN0592"))
     parser.add_argument("--address", required=True, type=int)
@@ -196,7 +201,7 @@ def main(argv=None):
     except ImportError:
         parser.error("install pyserial to use the board console")
     try:
-        with serial.Serial(args.port, 115200, timeout=0) as port:
+        with open_console_port(serial, args.port, 115200) as port:
             client = Console(SerialStream(port), timeout=args.timeout)
             report = run(client, args, lambda row: print(json.dumps(row, allow_nan=False), flush=True))
     except (ValueError, OSError) as exc:

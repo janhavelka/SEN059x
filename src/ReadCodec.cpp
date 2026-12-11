@@ -21,8 +21,17 @@ constexpr RegisterRange READABLE_RANGES[] = {{0x0100, 0x0102}, {0x010A, 0x010A},
                                              {0x0205, 0x0206}, {0x0208, 0x0209}, {0x021A, 0x021A},
                                              {0x021F, 0x021F}};
 
-// The caller has already validated the wire count and address space.
-bool isDocumentedReadSpan(std::uint16_t startRegister, std::uint16_t count) {
+// SEN0592 bench (2026-12-11): in a multi-word FC03 starting here, only the first word is the
+// requested register. Later words are measurement values or zero. SEN0591 is unverified.
+constexpr RegisterRange SEN0592_SINGLE_WORD_RANGE{0x0200, 0x021F};
+
+// The caller has already validated the model, wire count and address space.
+bool isDocumentedReadSpan(DeviceModel model, std::uint16_t startRegister, std::uint16_t count) {
+  if (model == DeviceModel::SEN0592 && count > 1 &&
+      startRegister >= SEN0592_SINGLE_WORD_RANGE.first &&
+      startRegister <= SEN0592_SINGLE_WORD_RANGE.last) {
+    return false;
+  }
   const std::uint32_t lastRegister = std::uint32_t{startRegister} + count - 1;
   for (const auto& range : READABLE_RANGES) {
     if (startRegister >= range.first && lastRegister <= range.last) {
@@ -64,7 +73,7 @@ std::size_t buildReadRegisters(DeviceModel model, std::uint8_t address, std::uin
   if (tx == nullptr || txCapacity < READ_REQUEST_BYTES ||
       !makeRequestContext(model, address, FunctionCode::ReadHoldingRegisters, startRegister, count,
                           request, addressPolicy) ||
-      !isDocumentedReadSpan(startRegister, count)) {
+      !isDocumentedReadSpan(model, startRegister, count)) {
     return 0;
   }
 
@@ -91,7 +100,7 @@ Status validateReadResponseExpected(const std::uint8_t* rx, std::size_t rxLength
       expected.function != FunctionCode::ReadHoldingRegisters ||
       !makeRequestContext(expected.model, expected.address, expected.function,
                           expected.startRegister, count, checked, expected.addressPolicy) ||
-      !isDocumentedReadSpan(expected.startRegister, count)) {
+      !isDocumentedReadSpan(expected.model, expected.startRegister, count)) {
     error = ReadResponseError::INVALID_ARGUMENT;
     return {Err::INVALID_CONFIG, 0, "Invalid FC03 context or buffer"};
   }

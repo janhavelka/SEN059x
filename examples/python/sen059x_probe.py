@@ -15,6 +15,8 @@ REGISTERS = {
     'echo': (0x010A, 'us'),
 }
 DISTANCE_LIMITS = {'SEN0591': (20, 3000), 'SEN0592': (30, 5000)}
+STATUS_NO_TARGET = 0xFFFD
+STATUS_INTERFERENCE = 0xFFFE
 
 
 def crc16_modbus(buf: bytes) -> int:
@@ -105,6 +107,13 @@ def read_register(port, address: int, register: int, timeout_seconds: float, *, 
 
 def format_measurement(model: str, mode: str, raw: int) -> str:
     """Describe a word using the selected SKU's documented interpretation."""
+    # SEN0592 bench (2026-12-11): real-time distance and echo time return 0xFFFD when no echo
+    # arrives within the range level. Related-model documents (DFRobot SEN0754, DYP-A22)
+    # describe 0xFFFD and 0xFFFE as status words, so echo never reports them as durations.
+    if model == 'SEN0592' and mode in ('realtime', 'echo') and raw == STATUS_NO_TARGET:
+        return f'no target (0x{raw:04X})'
+    if mode == 'echo' and raw in (STATUS_NO_TARGET, STATUS_INTERFERENCE):
+        return f'echo status word 0x{raw:04X}'
     if mode in ('processed', 'realtime'):
         minimum, maximum = DISTANCE_LIMITS[model]
         if not minimum <= raw <= maximum:

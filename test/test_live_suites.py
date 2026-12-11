@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 from types import SimpleNamespace
 import unittest
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "examples/python"))
 import sen059x_console as console
@@ -198,6 +199,43 @@ class LiveSuitesTests(unittest.TestCase):
                     contextlib.redirect_stderr(io.StringIO()):
                 live.main(base + args)
             self.assertEqual(rejected.exception.code, 2)
+
+    def test_console_port_opens_with_dtr_and_rts_low(self):
+        class ClosedSerial:
+            """Unopened pyserial stand-in recording attribute writes and open()."""
+
+            def __init__(self, *args, **kwargs):
+                self.__dict__["events"] = [("Serial", args, kwargs)]
+                ports.append(self)
+
+            def __setattr__(self, name, value):
+                self.events.append((name, value))
+                super().__setattr__(name, value)
+
+            def open(self):
+                self.events.append(("open",))
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *exc):
+                self.events.append(("close",))
+
+        ports = []
+        argv = ["--port", "fixture", "--fixture", "test", "--model", "SEN0592", "--address", "1",
+                "--sensor-baud", "115200", "block", "0x0100", "3"]
+        with patch.dict(sys.modules, serial=SimpleNamespace(Serial=ClosedSerial)), \
+                patch.object(live, "run", return_value={"outcome": "passed"}) as run:
+            self.assertEqual(live.main(argv), 0)
+        self.assertEqual(len(ports), 1)
+        events = ports[0].events
+        self.assertEqual(events[0], ("Serial", (), {}))
+        self.assertEqual(events.count(("open",)), 1)
+        opened = events.index(("open",))
+        self.assertEqual(dict(events[1:opened]),
+                         dict(port="fixture", baudrate=115200, timeout=0, dtr=False, rts=False))
+        self.assertEqual(events[opened + 1:], [("close",)])
+        self.assertIs(run.call_args.args[0].stream.port, ports[0])
 
 
 if __name__ == "__main__":

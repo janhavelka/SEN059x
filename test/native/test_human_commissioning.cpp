@@ -196,9 +196,11 @@ void matrix(const std::string& model, const WriteCase& c, bool vendor) {
   t.historical(c, seedMs, moveAddress || moveBaud);
   if (vendor) {
     t.reply(frame, AckOrigin::LocalEcho);
-    t.port.time += 2000;
+    // The send listens for its reply window, then settles on one closure of silence.
+    t.port.time += SEN059x::example::VENDOR_REPLY_ALLOWANCE_US + 2000;
     const auto done = t.poll();
     expect(done, "verified=false");
+    expect(done, "Vendor reply: none qualified");
     expect(done, "transfers 1");
     std::string incidental = "RX observed 8 bytes, origin local echo, captured";
     for (const auto byte : frame) {
@@ -236,6 +238,9 @@ void matrix(const std::string& model, const WriteCase& c, bool vendor) {
     CHECK(t.command(lookup) == sendResult);
   } else {
     t.reply(frame);
+    if (moveBaud) {
+      t.port.time += SEN059x::example::BAUD_SWITCH_HOLDOFF_US;  // Owner holdoff before readback.
+    }
     t.wire(2, request(intended.address, 3, c.reg, 1), intended.bps);
     t.historical(c, seedMs, moveAddress || moveBaud);
     const auto done = t.reply(readReply(intended.address, c.word));
@@ -382,6 +387,9 @@ void extendedAndAliases(const std::string& model) {
     t.grant();
     t.start("setbaud " + std::to_string(rate) + " confirm", frame, fromRate);
     t.reply(frame);
+    if (rate != fromRate) {
+      t.port.time += SEN059x::example::BAUD_SWITCH_HOLDOFF_US;
+    }
     t.wire(index + 1, request(1, 3, 0x0201, 1), rate);
     expect(t.reply(readReply(1, code)), "verified=true");
     fromRate = rate;

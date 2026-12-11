@@ -40,8 +40,8 @@ The audited scaffold exports `SEN059x::VERSION` and contains independent read-on
 | 26 | `version-provenance` | Complete |
 | 27 | `verified-package` | Complete |
 | 27A | `package-audit` | Complete |
-| 28 | `bench-measurements` | Blocked |
-| 29 | `bench-commissioning` | Blocked |
+| 28 | `bench-measurements` | Partial |
+| 29 | `bench-commissioning` | Partial |
 | 30 | `bench-shared-bus` | Blocked |
 | 30A | `bench-audit` | Partial |
 | 31 | `operator-docs` | Complete |
@@ -3455,3 +3455,31 @@ All 11 CI jobs passed on the accepted SHA. The primary probes and console built 
 | Component manager | `15707545551` | `a647868f18a4da593b4829bae6a57841e8f0c2f00bb859c21ba4d0059fc7e28d` [Installer](https://github.com/janhavelka/SEN059x/actions/runs/47082314411/job/144169997186) |
 
 Neither pinned FieldCore product profile links SEN059x. For SEN0591 and SEN0592, physical measurements, configuration effects and restoration, power-cycle persistence, wire timing and multidrop behavior still require identified fixtures and authorization. Rows 28–30 remain Blocked and 30A Partial. No software stage remains eligible. [Per-SKU evidence and reopening conditions](#30a--per-sku-bench-evidence-phase-b)
+
+### 28 and 29 — SEN0592 bench session, 11 December 2026
+
+**Partial.** One marked SEN0592 was tested on the owner's bench: ESP32-S3 board with a tied DE and /RE transceiver (TX16, DE17, RX18), native USB console on COM18, factory endpoint address 1, 115200 baud 8N1, a person at about 0.4–0.7 m. Builds were the console at `fd46201` plus local edits (`sen059x-cli-usb-rs485`), the read-only probe and a scratch raw-frame tool. The raw logs, campaign scripts and raw-frame tool are kept outside the library in `C:/esp/build/sen059x-loop/hil-20261211/` (`hil.jsonl`, `raw.log`, `hil2.jsonl`, `rawfw/`). SEN0591 rows stay open. [F1 observations](followup/F1-sen0592-bench-remediation.md#inputs) · [F2 SEN0591 run](followup/F2-sen0591-bench-parity.md)
+
+| Stage | SEN0592 result | Still open |
+| --- | --- | --- |
+| 28 | 4/4 measurement reads on 60/15/25/40 repeats with no failure. Real-time 109–122 ms, processed 612–659 ms, temperature 26.0 °C, echo/real-time ratio 5.749 µs/mm. 8/8 configuration reads. Measurement blocks `0x0100`×3 and ×11 coherent. Configuration blocks return only their first word. Range level 1 returned `0xFFFD` from real-time distance and echo with no target in range. | Measured reference distance and uncertainty, subzero temperature, wire-level DE timing, the 41 mm reading seen once after a power cycle. |
+| 29 | 8/8 addressed writes acknowledged and verified by readback, restored to the original words. Threshold at 30 and 5000 mm. Address 1→5→248→1. All eight baud rates: ACK at the old rate; readiness at the new rate after 20–30 ms (4800–14400) or under 15 ms (19200–115200). Vendor `0xFF` threshold and address sends took effect and were acknowledged by the unit's pre-change unicast address. All eight non-default words survived a power cycle. Factory words: address 1, baud 9, polarity 1, threshold 2050 mm, angle 4, uart-unit 0, noise 1, range 5. | Physical switch and UART outputs (no such pins on this cable), mode effects, multidrop. |
+
+### F1 — SEN0592 bench remediation
+
+**Complete on the local working tree; not committed.** Base `fd46201`. The changed entry points are `Scheduler::service()`, `recover()` and `recoverIsolated()`, `Scheduler::attributionBudgetUs()`, `guardUntilUs()`, `quarantine()` and `counters()`, the `Exchange` pre-send phase and vendor listener, `MeasurementQuality::NoTarget`, the SKU-aware read spans, `open_console_port()`, and the console `status`, `stats`, vendor and `recover` output. [F1](followup/F1-sen0592-bench-remediation.md)
+
+Independent reviews: a design audit (`aud-20261211-135228-32a0aa`, blocking) replaced a timer-only release with guard plus attribution marker. An implementation audit (`aud-20261211-144801-f29647`, blocking) produced 14 findings. Fixed: marker-shape exhaustion, quarantine eviction, exception after a failed marker, pre-send quiet at every transmission, retirement wakes, marker and holdoff deadlines, failed vendor sends, the vendor closure, deadline and overflow, joined vendor frames, isolation after settlement, vendor attribution budgets, guard epoch and the one-cycle marker allowance. Not changed, with reasons recorded in F1 item 9: abandoning candidates by selecting a third endpoint, a separate adapter idle query, and a separate pre-send budget. Five mutations (marker fallback, eviction, exception attribution, marker deadline, retirement wake) each failed the new recovery tests.
+
+Behaviour superseded: the stage 11 rule that only an attributable late reply or confirmed isolation settles a retired wire (now also the late-reply guard plus quiet line, with an attribution marker before reuse of the same endpoint); stage 12 vendor sends (now a reply window and responder diagnostics); and immediate baud verification (now a 100 ms holdoff). The handoffs that described the earlier behaviour are 11, 12 and 12A, 16–18A, 19–20A, 21–22A and 23–24A. Their recorded revisions stay as history. The F1 tests below now cover the changed rules.
+
+| Check | Result |
+| --- | --- |
+| Native CTest, Release Ninja, GCC 15.1.0 | 35/35. New: guard settlement and markers, wake-driven settlement, exhausted shapes, table capacity, marker and holdoff deadlines, isolation after settlement, holdoff cancellation, quarantined verification, vendor responder and split frames, pre-send discard, status-word matrix, SKU spans. |
+| Python discovery, probe self-test, promptset, 30 snapshots, version | All pass (87 tests). |
+| Host fault campaign, three profiles × two SKUs | Addressed 78, vendor 177/181, blocks 27, faults 9 per profile and SKU. |
+| Firmware builds | Arduino 3.3.12 primary and bench consoles, both read-only probes and ESP-IDF 5.5.5 console. The FieldCore 3.3.11 profile was not built locally. |
+| SEN0592 bench rerun (`hil2.jsonl`) | Absent address and host-baud mismatch recover with no reset. All eight baud changes verify through the console. The 9600 change passes through a real marker. Vendor sends report responder 1 and leave the line clean. Reattach keeps the boot ID and model. Factory words intact. |
+| Bench-found regression | On the post-review build the vendor send ended at its 56 ms deadline on the board: the added closure after the listen window and polling latency used up the margin, so no responder was reported. The console now budgets both closures and 5 ms for a vendor send. The rerun reported responder 1 for both sends (15/15 checks). |
+
+Open: SEN0591 for every row (F2); remote CI on the final commit after the owner commits; the FieldCore 3.3.11 build; a no-target capture through the new console (this run saw a steady target at about 615 mm even at range level 1).

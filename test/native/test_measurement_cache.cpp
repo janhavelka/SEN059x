@@ -224,6 +224,38 @@ void checkFirstUnusable() {
   CHECK(next.raw.sampleGeneration > first.raw.sampleGeneration && bus.transfers == 2);
 }
 
+// SEN0592 bench word 0xFFFD (no target within the range level) on real-time distance and echo
+// time. The raw history shows the word; the usable history keeps the previous sample.
+void checkNoTargetKeepsUsable() {
+  ScriptedOwner bus;
+  MeasurementCache cache;
+  CHECK(cache.bind(LONG_MODEL, 1));
+  constexpr Reply noTarget{1, 3, 2, 0xFF, 0xFD, 0x38, 0x35};
+  for (const auto* example : {&CASES[1], &CASES[3]}) {
+    bus.nowMs = 30;
+    bus.start(cache, example->kind);
+    CHECK(bus.reply(cache, example->rx));
+    const auto initial = cache.snapshot(example->kind, bus.nowMs, 10);
+    bus.nowMs = 35;
+    bus.start(cache, example->kind);
+    CHECK(bus.reply(cache, noTarget) && bus.error == ReadResponseError::NONE);
+    const auto latest = cache.snapshot(example->kind, bus.nowMs, 10);
+    CHECK(latest.raw.sampleGeneration > initial.raw.sampleGeneration);
+    CHECK(latest.raw.freshness == Freshness::Unusable && latest.raw.ageMs == 0);
+    const auto& raw = latest.raw.measurement;
+    CHECK(raw.model == LONG_MODEL && raw.kind == example->kind && raw.unit == example->unit);
+    CHECK(raw.rawWord == 0xFFFD && raw.quality == MeasurementQuality::NoTarget && !raw.value);
+    CHECK(raw.timeValid && raw.completedMs == 35);
+    const auto& usable = latest.usable;
+    CHECK(usable.sampleGeneration == initial.usable.sampleGeneration);
+    CHECK(usable.freshness == Freshness::Fresh && usable.ageMs == 5);
+    CHECK(usable.measurement.quality == MeasurementQuality::Usable);
+    CHECK(usable.measurement.rawWord == example->raw && usable.measurement.value == example->value);
+    CHECK(usable.measurement.timeValid && usable.measurement.completedMs == 30);
+  }
+  CHECK(bus.transfers == 4);
+}
+
 void checkClockBoundaries() {
   ScriptedOwner bus;
   MeasurementCache cache;
@@ -254,5 +286,6 @@ int main() {
   checkOperationRows(DeviceModel::SEN0592);
   checkRepeatedReplyAndFailures();
   checkFirstUnusable();
+  checkNoTargetKeepsUsable();
   checkClockBoundaries();
 }

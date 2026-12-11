@@ -34,7 +34,16 @@ void checkBudgets(DeviceModel model) {
   CHECK(t.owner.readBudget(0, 0x100, 3, budget) && budget == 1034500);
   CHECK(t.owner.readBudget(0, 0x102, 1, budget) && budget == 144153);
   // Nine-byte RX 782 us; two configuration words receive 2 x 50 ms of owner allowance.
-  CHECK(t.owner.readBudget(0, 0x205, 2, budget) && budget == 104327);
+  // SEN0592 refuses configuration blocks before TX: on the bench only the first word was
+  // the requested register. SEN0591 keeps the span (unverified).
+  if (model == DeviceModel::SEN0591) {
+    CHECK(t.owner.readBudget(0, 0x205, 2, budget) && budget == 104327);
+  } else {
+    budget = 47;
+    CHECK(!t.owner.readBudget(0, 0x205, 2, budget) && budget == 47);
+    CHECK(!t.owner.submitRawRead(0, 0x205, 2, 1, 0, 2000000, ticket) && ticket == 99);
+    CHECK(t.port.writes.empty() && t.owner.stats().failCount == 0);
+  }
   t.port.time = (1ull << 32) * 1000 + 27;
   CHECK(t.owner.nowUs() == t.port.time && t.owner.nowMs() == 0);
 }

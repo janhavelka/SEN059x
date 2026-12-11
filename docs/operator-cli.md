@@ -45,7 +45,7 @@ Diagnostics
   selftest                                      Check six published Modbus vectors offline.
 ```
 
-The configuration keys are `address`, `baud`, `polarity`, `threshold`, `angle`, `uart-unit`, `noise` and `range`. A write preview performs zero transfers. Confirm a write only on a physically isolated device after `maintenance on isolated`. The grant covers one write. An addressed write verifies with FC03 at the intended endpoint. A vendor send requires `profile dfrobot-isolated`. Use a separate addressed read for evidence of its effect.
+The configuration keys are `address`, `baud`, `polarity`, `threshold`, `angle`, `uart-unit`, `noise` and `range`. A write preview performs zero transfers. Confirm a write only on a physically isolated device after `maintenance on isolated`. The grant covers one write. An addressed write verifies with FC03 at the intended endpoint. For a baud change the owner first holds the wire for 100 ms after the ACK, because a SEN0592 ignored requests at the new rate for up to about 30 ms. A vendor send requires `profile dfrobot-isolated`. Use a separate addressed read for evidence of its effect.
 
 A machine client attaches with `@1 session <nonce>`, choosing a new nonce on each attachment, then increments its request ID. Match the boot ID, session, request and operation on each accepted operation's terminal record. A successful live result has `code="OK"` and `data.disposition="Ok"`. `job status` and `result <op>` inspect pending or retained work without a transfer. [Schema and fields](prompts/CLI_CONTRACT.md#machine-channel-for-the-host-runner)
 
@@ -65,13 +65,50 @@ A completed FC06 transmission with a lost ACK can leave the earlier word
 historical and the new word unconfirmed. For a change to address or baud,
 both endpoints are candidates until a setting read establishes the link.
 
-Run `recover` to check wire settlement. A complete attributable late reply
-can let the owner settle and discard the retired exchange. If `recover`
-still reports `BUS_BUSY`, stop the controller. On the isolated bench,
+A request that ends without an attributable reply retires the wire. A
+timeout result shows the cleanup `BUS_BUSY` "Wire settlement required". The
+owner then keeps the wire reserved for a late-reply guard. The guard lasts
+from the terminal or TX drain for the documented device maximum of the
+retired register, the reply time and one RTU frame gap. The device maximum
+adds 750 ms for processed distance, 140 ms for each other measurement word
+and 50 ms per configuration word or write. A complete attributable late reply inside the
+guard settles the wire at once. Other bytes are discarded. After the guard
+the wire settles on one frame gap of silence. A silent timeout needs no
+controller restart or sensor power cycle. Before every transmission the
+owner also discards unsolicited bytes and waits for one frame gap of
+silence. That wait counts toward the request's deadline.
+
+Settlement leaves the endpoint of the retired request, its address and
+baud, quarantined. Requests to other endpoints proceed. Before the next
+request to that endpoint, the owner sends one attribution marker. It is an
+FC03 of real-time distance and temperature (`0x0101`, count 2). If a reply
+of that length may still arrive late, the marker reads `0x0102` alone, and
+if that length may also arrive, `0x0100` with count 3. The marker starts
+one ranging cycle. Only its exact reply
+clears the quarantine. The owner discards its words and changes no sample,
+health record, setting or endpoint trust. If the marker fails, the waiting
+request ends with `LINK_LOST` "Endpoint attribution unresolved" and sends
+nothing of its own. The quarantine remains for the next request.
+
+| Passive command | Human output | Machine `data` field |
+| --- | --- | --- |
+| `status` | `Late-reply guard until <us> us, then the wire settles on a quiet line` | `guardUntilUs` (owner clock, or null) |
+| `status` | `Attribution marker pending for address <address> at <baud> baud` | `quarantined` (array of `address` and `baud`) |
+| `stats` | `discardedBytes`, `settlements`, `markers`, `markerFailures` | The same counter names |
+
+`recover` services the same steps and reports `BUS_BUSY` "Late-reply guard
+or quiet line pending" until the wire settles. An application whose adapter
+can confirm physical isolation can call `recoverIsolated()` to settle the
+wire at once and clear the quarantine. Both board adapters decline that
+confirmation. A TX drain that never completes keeps the wire unavailable.
+If the wire stays busy, stop the controller. On the isolated bench,
 power-cycle the sensor and restart the controller on the settled link.
 These board adapters cannot independently verify an external sensor reset.
 Identify the model again and allow the one-second startup hold.
 
+Settlement and the marker never confirm a setting or an endpoint. After a
+lost address or baud ACK, both candidate endpoints remain and measurements
+stay blocked until an addressed setting read resolves them.
 Select the intended endpoint with `useaddr` or `host baud` if it differs
 from the current selection. For an address from 248 through 254, select
 `profile dfrobot-isolated` before `useaddr` if the board restarted in
@@ -79,14 +116,22 @@ from the current selection. For an address from 248 through 254, select
 affected register. For an attempted address change to 5 at unchanged baud,
 select `useaddr 5` and run `config read address`. Compare the returned
 word with the requested value. If the intended endpoint does not answer,
-settle that exchange before checking the last-known endpoint on the isolated
-link. Stop if neither candidate can be established. Restore recorded settings
-only from an established endpoint and check restoration with addressed readback.
-A new read supplies its own evidence. The original write result keeps its ACK
-and verification outcomes while that result is retained.
+wait for the owner to settle that exchange before checking the last-known
+endpoint on the isolated link. Stop if neither candidate can be established.
+Restore recorded settings only from an established endpoint and check
+restoration with addressed readback. A new read supplies its own evidence.
+The original write result keeps its ACK and verification outcomes while
+that result is retained.
 
 A vendor send in `dfrobot-isolated` likewise needs a separate addressed read,
-even when local TX completed normally.
+even when local TX completed normally. After the send the owner listens for
+50 ms plus one reply time. A SEN0592 acknowledged vendor writes about 13 ms
+after TX from its unicast address before the change. A qualified FC06 echo
+appears as `Vendor reply: FC06 echo from address <n> (diagnostic only)`, or
+in machine output as `vendorReply=true` and `responderAddress`. Otherwise the
+result shows `Vendor reply: none qualified`. Neither outcome verifies the
+setting.
+[Late-reply guard and marker](reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus) ·
 [Arduino line recovery](../examples/01_basic_bringup_cli/README.md#uart-evidence-and-recovery) ·
 [Native console wiring and startup](../examples/espidf_basic/README.md)
 

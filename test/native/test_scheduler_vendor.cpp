@@ -1,3 +1,5 @@
+#include <optional>
+
 #include "SchedulerFixture.h"
 
 namespace {
@@ -89,7 +91,7 @@ void checkVendorWrite(DeviceModel model, const Case& entry) {
 
   std::uint64_t ticket = 0;
   CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
-  CHECK(t.owner.submitWrite(0, entry.setting, entry.value, SESSION, 31, 2, 60000, ticket, VENDOR));
+  CHECK(t.owner.submitWrite(0, entry.setting, entry.value, SESSION, 31, 2, 120000, ticket, VENDOR));
   t.send(22000, entry.vendorFrame);
   const bool movesEndpoint = entry.setting == Setting::Address || entry.setting == Setting::Baud;
   CHECK(t.owner.endpointTrusted(0) == !movesEndpoint);
@@ -97,7 +99,19 @@ void checkVendorWrite(DeviceModel model, const Case& entry) {
   Timeline::Bytes incidental;
   auto origin = AckOrigin::Unknown;
   std::uint64_t quietStart = 22700;
-  if (entry.setting != Setting::Address) {
+  // The send listens for 50 ms plus one 8-byte reply time after DE release.
+  // ...then needs one closure of silence after the window.
+  constexpr std::uint64_t LISTEN_END = 22700 + example::VENDOR_REPLY_ALLOWANCE_US + 695 + 1750;
+  std::optional<std::uint8_t> responder;
+  if (entry.setting == Setting::Address) {
+    // The SEN0592 bench unit acknowledged from its pre-change unicast address ~13 ms later.
+    incidental = {1, 6, 2, 0, 0, 5, 0x48, 0x71};
+    origin = AckOrigin::Device;
+    responder = 1;
+    t.port.deliver(incidental, origin);
+    quietStart = 35700;
+    t.poll(quietStart);
+  } else {
     // A complete, echo-shaped FC06 arrives after DE release.
     incidental = entry.vendorFrame;
     origin = AckOrigin::LocalEcho;
@@ -114,9 +128,10 @@ void checkVendorWrite(DeviceModel model, const Case& entry) {
       origin = AckOrigin::Unknown;
     }
   }
-  t.poll(quietStart + 1749);
-  CHECK(!t.owner.settled());
   t.poll(quietStart + 1750);
+  t.poll(LISTEN_END - 1);
+  CHECK(!t.owner.settled());
+  t.poll(LISTEN_END);
   CHECK(t.owner.settled() && t.port.pending.empty());
   CHECK(t.owner.health(0).totalSuccess == 1 && t.owner.health(0).totalFailures == 0);
   CHECK(t.port.writes.size() == 2 && t.owner.physicalAttempts() == 2);
@@ -131,7 +146,7 @@ void checkVendorWrite(DeviceModel model, const Case& entry) {
   CHECK(t.owner.endpointTrusted(0) && t.owner.settingSnapshot(0, entry.setting).trusted);
   const auto original = t.collect(ticket);
   CHECK(original.status && original.attempts == 1 && original.step == 2 && original.write);
-  CHECK(!original.settingObservation && original.completedUs == quietStart + 1750);
+  CHECK(!original.settingObservation && original.completedUs == LISTEN_END);
   const auto& op = *original.write;
   CHECK(op.scope == VENDOR && op.setting == entry.setting && op.desired.word == entry.value.word);
   CHECK(op.tx == TxProgress::Complete && op.txStatus && op.txStatus->ok());
@@ -147,6 +162,8 @@ void checkVendorWrite(DeviceModel model, const Case& entry) {
   const auto prefix = std::min(wire.vendorRx.size(), incidental.size());
   CHECK(wire.rxAccessible == prefix && wire.overflow == (prefix < wire.rxTotal));
   CHECK(std::equal(incidental.begin(), incidental.begin() + prefix, wire.vendorRx.begin()));
+  // Only a device-origin, exact FC06 echo qualifies as a vendor reply. It verifies nothing.
+  CHECK(wire.vendorResponder == responder);
   CHECK(t.owner.physicalAttempts() == 3 && t.port.writes.size() == 3 &&
         !t.owner.stats().retryCount);
 }
@@ -192,12 +209,37 @@ void checkFailedSettlement(DeviceModel model) {
   CHECK(t.owner.physicalAttempts() == 2 && t.port.writes.size() == 2 &&
         !t.owner.stats().retryCount);
 }
+
+void checkGuardSettlesVendor(DeviceModel model) {
+  Timeline t;
+  const auto& entry = CASES[3];
+  CHECK(t.owner.bind(0, model, 1, 115200, ISOLATED));
+  runRead(t, entry, {1, 115200}, entry.initialWord);
+  CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
+  std::uint64_t ticket = 0;
+  CHECK(t.owner.submitWrite(0, entry.setting, entry.value, SESSION, 31, 2, 23000, ticket, VENDOR));
+  t.send(22000, entry.vendorFrame);
+  t.drain(22700);
+  t.poll(23000);
+  CHECK(t.collect(ticket).exchange.status.code == Err::TIMEOUT && !t.owner.settled());
+  // FC06 allowance, one 8-byte reply and one closure after the deadline.
+  CHECK(t.owner.guardUntilUs() == 23000u + 50000u + 695u + 1750u);
+  t.port.deliver({1, 6, 2, 6, 2, 0xEE, 0xE9, 0x5F});  // Discarded inside the guard.
+  t.poll(50000);
+  CHECK(!t.owner.settled() && t.owner.counters().discardedBytes == 8);
+  t.poll(75445);
+  // The isolated unit's own unicast endpoint stays quarantined for its possible late echo.
+  CHECK(t.owner.settled() && t.owner.quarantined({1, 115200}));
+  CHECK(t.port.writes.size() == 2 && t.owner.endpointTrusted(0) &&
+        !t.owner.settingSnapshot(0, entry.setting).trusted);
+}
 }  // namespace
 
 int main() {
   for (auto model : {DeviceModel::SEN0591, DeviceModel::SEN0592}) {
     checkStandardRefusal(model);
     checkFailedSettlement(model);
+    checkGuardSettlesVendor(model);
     for (const auto& entry : CASES) {
       checkVendorWrite(model, entry);
     }

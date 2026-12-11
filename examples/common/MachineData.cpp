@@ -55,6 +55,8 @@ const char* qualityName(MeasurementQuality quality) {
       return "UnexpectedQuantization";
     case MeasurementQuality::AmbiguousTemperature:
       return "AmbiguousTemperature";
+    case MeasurementQuality::NoTarget:
+      return "NoTarget";
   }
   return "unknown";
 }
@@ -309,6 +311,10 @@ void HumanConsole::jobData(const Job& job, bool terminal) {
           json_.num(wire.vendorRx[i]);
         }
         json_.endArray();
+        // Diagnostic only: a qualified FC06 echo and its unicast source. Not verification.
+        json_.flag("vendorReply", wire.vendorResponder.has_value());
+        nullableInteger(json_, "responderAddress", wire.vendorResponder.has_value(),
+                        wire.vendorResponder.value_or(0));
       }
       break;
     }
@@ -443,6 +449,11 @@ void HumanConsole::cacheData(std::string_view cmd, std::string_view arg) {
     json_.value("lastErrorMsg", {s.lastErrorMsg ? s.lastErrorMsg : "", length});
     nullableInteger(json_, "lastErrorTimestampMs", s.failCount != 0, s.lastErrorTimestampMs);
     nullableInteger(json_, "lastSuccessTimestampMs", s.successCount != 0, s.lastSuccessTimestampMs);
+    const auto& owner = owner_.counters();
+    json_.integer("discardedBytes", owner.discardedBytes);
+    json_.integer("settlements", owner.settlements);
+    json_.integer("markers", owner.markers);
+    json_.integer("markerFailures", owner.markerFailures);
   } else if (cmd == "status") {
     modelField(json_, target);
     json_.integer("address", target.address);
@@ -461,6 +472,19 @@ void HumanConsole::cacheData(std::string_view cmd, std::string_view arg) {
                     bus.request ? bus.request->operationId : 0);
     nullableInteger(json_, "deadlineUs", bus.request.has_value(),
                     bus.request ? bus.request->deadlineUs : 0);
+    const auto guard = owner_.guardUntilUs();
+    nullableInteger(json_, "guardUntilUs", guard.has_value(), guard.value_or(0));
+    json_.key("quarantined");
+    json_.array();
+    for (const auto& entry : owner_.quarantine()) {
+      if (entry) {
+        json_.object();
+        json_.integer("address", entry->endpoint.address);
+        json_.integer("baud", entry->endpoint.bps);
+        json_.endObject();
+      }
+    }
+    json_.endArray();
   } else if (cmd == "drv") {
     const auto diag = owner_.diagnostics();
     json_.key("request");

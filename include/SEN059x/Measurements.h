@@ -26,13 +26,25 @@ class MeasurementRequest {
 /// Unit of the interpreted value for the selected FC03 register.
 enum class MeasurementUnit : std::uint8_t { Millimetres, DegreesCelsius, Microseconds };
 
-/// Interpretation of a validated register word. Missing-echo codes are unknown for both models.
+/**
+ * @brief Interpretation of a validated register word.
+ *
+ * Status words follow an evidence matrix. Only SEN0592 real-time distance (0x0101) and
+ * echo time (0x010A) word 0xFFFD is classified as NoTarget. Echo words 0xFFFD and 0xFFFE
+ * on every other model and register row are OutOfProfile, because related-model documents
+ * describe them as status words rather than durations. Every other status word stays
+ * unclassified and keeps its ordinary distance, temperature or echo interpretation.
+ */
 enum class MeasurementQuality : std::uint8_t {
   Unobserved,              ///< Initial state before a successful decode.
   Usable,                  ///< An engineering value is available.
-  OutOfProfile,            ///< Distance word outside the selected model's inclusive rating.
+  OutOfProfile,            ///< Distance word outside the rating, or an echo status word.
   UnexpectedQuantization,  ///< Temperature word off the documented half-degree step.
   AmbiguousTemperature,    ///< High raw temperature word with unverified interpretation.
+  /// Device status word reporting no object detected within the selected range level.
+  /// Observed on SEN0592 0x0101 and 0x010A as word 0xFFFD (bench, 2026-12-11).
+  /// No engineering value is available.
+  NoTarget,
 };
 
 /// Resolution of register 0x0102 in degrees Celsius, per DFRobot table 1 for both models.
@@ -77,6 +89,7 @@ std::size_t buildMeasurementRead(DeviceModel model, std::uint8_t address, Measur
  * whole half-degree steps from zero through the common +65 C operating rating.
  * Higher words remain raw pending evidence for their encoding. Echo time retains its
  * microsecond unit. Its approximate distance conversion is available separately.
+ * Status words follow the matrix described at MeasurementQuality.
  * @param rx Buffer readable for rxLength bytes, disjoint from the outputs.
  * @param rxLength Actual received frame length in bytes.
  * @param expected Copy of the identity retained by buildMeasurementRead.
