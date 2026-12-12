@@ -58,14 +58,30 @@ with native USB, TX16, DE17 and RX18. Full binary hashes are in `firmware.sha256
   `final` initiate reads. `baud`, `vendor` and `notarget` can write. Both campaigns
   grant maintenance internally and assume COM18, fixed endpoints and SEN0592
   words. Neither supplies authorization or a SEN0591 restore target.
+  A failed check in `hil2.py` lines 56–59 only logs the result. In
+  `hil2.jsonl` lines 292–297 the vendor threshold send timed out, the addressed
+  read returned 800, and the script granted another write and sent a vendor
+  address change. F2 requires a safe stop even if a later read finds the change.
 - `raw.py` opens the default port with reset risk, uses an old log path and
   immediately executes its command list after startup. Keep each trial in one
   invocation. `baud` and `tmo` are local. `x` and `xr` send one frame, `x2` sends
   two and `bc` writes baud and can probe repeatedly. Its clock starts after the
   ACK closure wait, so it cannot establish the required single-probe offsets.
-  **Do not run these tools unchanged.** `raw.py` lines 19–28 advance to the next
-  command after a timeout. In `rawfw/src/main.cpp` lines 95–110, `bc` switches
-  host rate and probes even when the ACK is missing. Both violate F2's safe stop.
+  In `raw.py` lines 19–28 the loop advances after a timeout. In
+  `rawfw/src/main.cpp` lines 95–110, `bc` switches host rate and probes even
+  when the ACK is missing. Lines 39 and 125 ignore the UART write count.
+- **Do not run these tools unchanged.** In reviewed copies, check the accepted
+  byte count for each TX. Stop further mutations on a partial TX, missing ACK,
+  failed intended-endpoint read or failed restoration. Follow the
+  [F2 safe stop](followup/F2-sen0591-bench-parity.md#work) for recovery,
+  including any unexpected endpoint after power-up.
+- For O5, set and record a bounded `tmo` in the same invocation as `x` or `xr`.
+  The raw firmware defaults to 300 ms. DFRobot table 1 gives
+  [190–750 ms for SEN0591 `0x0100`](../reference/protocol/registers.csv).
+  Budget for the measurements in the block, serial time and frame closure.
+  A premature timeout can leave a late reply for the next request. On SEN0592,
+  `raw.log` line 23 set 900 ms and lines 38 and 40 show first bytes at about
+  643 and 631 ms. SEN0591 block latency remains unknown.
 - The raw MCU uses `micros()` in 1 µs units. Single-frame first/last times measure
   UART driver delivery relative to TX drain and DE release. Overlap bursts print
   whole milliseconds relative to A's drain and can combine replies. Host JSONL
@@ -114,11 +130,11 @@ records. R contains raw frames. An open cell has no supporting capture here.
 | 28 | O5 blocks | FC03 | Blocked | R25–42 includes configuration blocks and `0x0100`×3 and ×11. |
 | 28 | O9 constant reading | FC03 | Blocked | H1158–1247 records 41 mm and 235 µs. Cause open. |
 | 29 | address | addressed | not authorized | 1 → 5 → 248 → 1, H808–811, 850–853, 868–871 |
-| 29 | baud | addressed | not authorized | All eight rates, back to 115200, F240–283 |
+| 29 | baud | addressed | not authorized | H901–995 lost verification at all eight rates. F240–283 verified all eight, ending at 115200. |
 | 29 | polarity | addressed | not authorized | 0 → 1, H522–530 |
 | 29 | threshold | addressed | not authorized | 30, 5000, 750 → 2050 mm, H502–520 |
 | 29 | angle | addressed | not authorized | 1, 2, 3 → 4, H663–714 |
-| 29 | uart-unit | addressed | not authorized | 1 → 0, H532–551 |
+| 29 | uart-unit | addressed | not authorized | 1 → 0, H532–551. H536–540 report RS485 real-time distances in mm with word 1. |
 | 29 | noise | addressed | not authorized | 2, 3, 4, 5 → 1, H716–783 |
 | 29 | range | addressed | not authorized | 1, 2, 3, 4 → 5, H558–661 |
 | 29 | address | vendor `0xFF` | not authorized | R13–16, 5 → 1. F335–339, 1 → 5 |
@@ -137,8 +153,18 @@ records. R contains raw frames. An open cell has no supporting capture here.
 - **Baud.** SEN0591 codes 2–9 (4800, 9600, 14400, 19200, 38400, 57600, 76800
   and 115200 baud) are each untested on both paths, not authorized. No console
   readback after 100 ms and no ACK origin, rate or single-probe trials at 2, 10,
-  20, 30 or 50 ms. SEN0592 F240–283 records verified console changes. R69–222
-  uses the archived `bc` timing convention.
+  20, 30 or 50 ms.
+- **SEN0592 baud evidence.** In H901–995 all eight writes received an ACK,
+  but immediate readback timed out (`LINK_LOST`). The script rediscovered
+  each endpoint by reading the address. The F1 console verified the baud
+  word at each new rate after its 100 ms holdoff (F240–283).
+  The archived `bc` clock starts after the closure wait and reports whole
+  milliseconds before probe TX. At 9600 the displayed 2, 10 and 20 ms probes
+  went unanswered (R89, 97, 105). At 4800 and 14400 the missed probes show
+  15 ms (R129, 145). All three answered at displayed 30 ms (R113, 137, 153).
+  R161, 177, 193 and 209 show replies to probes at displayed 15 ms for
+  19200–76800, and R221 shows 0 ms for 115200. These samples cannot establish
+  the stage 29 estimate of readiness under 15 ms from the ACK's last byte.
 - **Readback and persistence.** SEN0592 R9–16 shows vendor replies from 5 and
   separate addressed reads. F292–301 had responder timeouts, followed by
   successful responder diagnostics and separate reads in F330–339. In table
@@ -151,3 +177,9 @@ records. R contains raw frames. An open cell has no supporting capture here.
   H84 and H102 give 109–121 ms real-time and 612–643 ms processed. H1158 and
   H1176 give 110–122 and 629–659 ms during the constant reading. Measured
   reference distance and uncertainty, subzero encoding and wire timing remain open.
+- **Ordering cross-check, SEN0592 only.** R335–354 shows five 7-byte replies
+  to A alone. R355–358 shows A then B (7 and 9 bytes) in one burst at 115 ms.
+  R359–364 records no burst during either settings overlap. R365–368 shows
+  B alone at 27 ms after A to address 7. In R369–372 both requests expect
+  7-byte replies, so the single burst at 107 ms cannot identify its request
+  by length. Use distinct reply lengths for every SEN0591 pair.
