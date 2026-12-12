@@ -83,7 +83,11 @@ Evidence in `C:/esp/build/sen059x-loop/f3-20261212-085205/` includes the source 
 
 The source review traced the board adapter and marker dispatch. Independent reviewers reconstructed attribution, challenged late replies and acoustic claims, and checked the SEN0592 archive for reference measurements. The report distinguishes the three simulated clocks. The external checker originally accepted a peer sample moved to the wrong slot. It now compares both histories and rejects moved and duplicated samples. The original trace passed with 33 requests and 33 terminals. No calibrated reference was found.
 
-The external `simulate.ps1` and `python <run>/check.py` passed. Python 3.12.10 passed 86 tests with `python -m unittest discover -s test -v`. The [offline checks](../verification.md#offline-checks) for probe self-test, 30 snapshots, version and `python scripts/check_docs.py` passed. The previous wrapper receipt for 35 CTests covers F2 at `4036c99`. Acceptance and CI on the F3 revision remain pending.
+**Phase c review.** All 11 jobs passed on the synchronized phase b checkpoint [`99a32be`](https://github.com/janhavelka/SEN059x/actions/runs/48950473338). Four fresh reviewers checked the six-file diff from `48fbba0`, manufacturer frames and callers, attribution, late replies, acoustic limits and the S1 reference. The isolated SEN0592 readings have no calibrated reference or stated uncertainty.
+
+The external `check.py` accepted replies outside their ticket, a foreign reply, a copied sample and a cache change after CRC failure. It now checks the receive window and reconstructs every binding history. The [M2 procedure](bench-shared-bus.md#operating-limits) now polls only peers after the first quarantined timeout to avoid [exhausting marker lengths](../../test/native/test_scheduler_recovery.cpp). The attribution and late-frame reviewers rechecked the fixes. The original checker, manifest and trace are preserved under `review-c/phase-b/` in the run directory.
+
+The external `simulate.ps1` and `python <run>/check.py` reproduced the same 33-ticket trace, verified 114 snapshots and 18 simulated smoke cases, and rejected 11 mutations. Python 3.12.10 passed 86 tests with `python -m unittest discover -s test -v`. The [offline checks](../verification.md#offline-checks) for probe self-test, 30 bundled snapshots, version and `python scripts/check_docs.py` passed. The previous wrapper receipt for 35 CTests covers F2 at `4036c99`. Wrapper acceptance and CI for the review edits remain pending.
 
 ## Follow-ups
 

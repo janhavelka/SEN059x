@@ -42,8 +42,9 @@ Clean base `48fbba008fbced658dc7fd4756d479cb877beb69`. Run directory
 `C:/esp/build/sen059x-loop/f3-20261212-085205/`. Both ESP32-S3 builds used
 PlatformIO Core 6.2.0, Espressif 32 8.0.0, Arduino 3.3.12 on IDF 5.5.5,
 4 MB flash, USB CDC, TX16, DE17 and RX18. These pins are build choices.
-The [board adapter](../../examples/01_basic_bringup_cli/src/ArduinoBus.cpp)
-has no physical isolation confirmation. Its multidrop use remains untested.
+The [board adapter](../../examples/01_basic_bringup_cli/src/ArduinoBus.h)
+assumes a point-to-point transceiver with its receiver disabled during TX.
+It cannot confirm physical isolation. Its multidrop use remains untested.
 
 | Build | Source identity | Firmware SHA-256 prefix |
 | --- | --- | --- |
@@ -71,11 +72,16 @@ Use the run's `core/` as `PLATFORMIO_CORE_DIR` and separate
   read and marker budgets plus 5 ms scheduling margin. No automatic retry.
   Wait for `DONE` before another command. Reject incomplete or overflowed
   records. Keep the setup log with each run.
-- In separate data-pair and authorized supply trials, poll through the loss.
-  Use `peers` to skip slot 0 while its supply stabilizes. The operator must
-  time at least 1 s from restoration before the next full round. Capture the
-  intervention times independently. A quarantine that expires before reuse
-  cannot demonstrate marker recovery. [Guard and marker rules](../reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
+- Run separate trials for the data pair and the authorized supply interruption.
+  Record intervention times independently. Run one `round` during the loss.
+  After slot 0 times out and settles with `quarantine=1`, use only `peers`
+  until reconnection. After restoring power, keep polling peers for at least
+  1 s before addressing slot 0. Resume with `round` while the quarantine is
+  live (less than 10 s from settlement on the owner clock). Check the marker
+  TX and reply before crediting recovery. Two more silent full rounds can
+  exhaust both remaining marker lengths. If quarantine expires or no marker
+  was sent, record the gap and leave marker recovery unverified.
+  [Guard and marker rules](../reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 - The app buffers output until settlement. Times are foreground
   `esp_timer_get_time()` readings in 1 µs units. Cache ages use 1 ms ticks.
   TX counts are accepted bytes, RX lines are batches, and DE lines time
@@ -106,10 +112,14 @@ owner's clock and tickets at ticket 21.
 | 306–328 | During address 2's read, a CRC-valid late reply from address 1 carried the word 300. Only address 2's own reply updated slot 1 with 900 mm. Slot 0 stayed empty. |
 | 329 onward | A corrupt CRC left the prior 751 mm observation in slot 0 with its original generation and increased age. Peers still completed. |
 
-The checker matches both slots before and after the late reply. It rejected
-a substituted TX address, a missing terminal and a peer sample with its value
-changed, moved to slot 0 or duplicated there. It also checked the three
-smoke requests against 18 simulated cases from
+The phase c checker reconstructed all 114 binding snapshots from the
+scripted exchanges. It rejected 11 mutations covering wrong addresses,
+missing terminals, misplaced replies, changed or copied samples and a
+cache update after a CRC error. A separate SHA-256 check matched the
+original trace byte for byte. The original checker, manifest and trace are
+in `review-c/phase-b/` under the run directory.
+
+The checker also matched the three smoke requests against 18 simulated cases from
 `f2-20261212-084245/host/campaign.jsonl` across both SKUs and
 three profiles. Neither that campaign nor the fake port exercises a real bus.
 
