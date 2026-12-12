@@ -7,11 +7,11 @@ This folder holds the active follow-up prompts and the rules for executing them.
 | Prompt | Scope | Output | Status |
 | --- | --- | --- | --- |
 | [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md) | Repeat the SEN0592 bench observations on one marked, isolated SEN0591 under a written authorization record, then restore it. | `bench-sen0591` | Blocked |
-| [F3 — Shared bus and remaining SEN0592 rows](followup/F3-shared-bus-bench.md) | Read-only multidrop and acoustic qualification with several heads on one owner, plus the open SEN0592 reference, no-target, wire-timing and power-up rows. | `bench-shared-bus` | In progress |
+| [F3 — Shared bus and remaining SEN0592 rows](followup/F3-shared-bus-bench.md) | Read-only multidrop and acoustic qualification with several heads on one owner, plus the open SEN0592 reference, no-target, wire-timing and power-up rows. | `bench-shared-bus` | Blocked |
 
 The status comes from [PROGRESS](PROGRESS.md), which stays authoritative. Both follow-ups need the F1 corrective revision `9effb6c` and a passing CI run on it, recorded in the F1 entry. The current specifications they use are the [CLI contract](../cli-contract.md), the [verification commands](../verification.md), the [build profiles](../versions.md) and the [operation cases](../reference/protocol/operations.csv). Run `python scripts/check_docs.py` after changing a follow-up, its ledger row, a link or an operation case.
 
-The scheduled runner continues the active follow-up or picks the first Planned row in ledger order. F2 and F3 can start with their offline preparation. Record missing fixture or operator evidence against the affected physical rows. After a Partial or Blocked handoff, set the row to Planned when its prerequisites change to queue it again.
+The scheduled runner continues the active follow-up or picks the first Planned row in ledger order. Both offline preflights are finished. The [SEN0591 fixture gate](bench-sen0591.md#fixture-gate) and [shared-bus inventory](bench-shared-bus.md#fixture-and-read-only-preflight) list the missing evidence. After a Partial or Blocked handoff, set the row to Planned when its prerequisites change to queue it again.
 
 ## Run one follow-up
 

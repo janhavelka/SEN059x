@@ -75,7 +75,7 @@ Two fresh reviewers checked the observation rows and reconstructed the archived 
 
 ### F3 — Shared bus and remaining SEN0592 rows
 
-**In progress, output [`bench-shared-bus`](bench-shared-bus.md).** Phase b began on 12 December 2026 on clean synchronized main at [`48fbba008fbced658dc7fd4756d479cb877beb69`](https://github.com/janhavelka/SEN059x/actions/runs/48948881911) with passing CI. F1's corrective commit and successful run 48819425999 are recorded above. The owner, adapter, codec and scheduler recovery tests are unchanged since `9effb6c`. F2 closed Blocked. SEN0591 ordering remains unqualified.
+**Blocked, output [`bench-shared-bus`](bench-shared-bus.md).** Phase b began on 12 December 2026 on clean synchronized main at [`48fbba008fbced658dc7fd4756d479cb877beb69`](https://github.com/janhavelka/SEN059x/actions/runs/48948881911) with passing CI. F1's corrective commit and successful run 48819425999 are recorded above. The owner, adapter, codec and scheduler recovery tests are unchanged since `9effb6c`. F2 closed Blocked. SEN0591 ordering remains unqualified.
 
 Zero heads verified or tested. Physical count and installation unknown. No serial session, writes or final readbacks. [M1–M4 and S1–S4](bench-shared-bus.md#physical-rows) remain untested. The report records the external ESP32-S3 application and console builds, fixture requirements and [isolated SEN0592 evidence](bench-shared-bus.md#what-the-isolated-archive-shows). No published software changed.
 
@@ -87,7 +87,13 @@ The source review traced the board adapter and marker dispatch. Independent revi
 
 The external `check.py` accepted replies outside their ticket, a foreign reply, a copied sample and a cache change after CRC failure. It now checks the receive window and reconstructs every binding history. The [M2 procedure](bench-shared-bus.md#operating-limits) now polls only peers after the first quarantined timeout to avoid [exhausting marker lengths](../../test/native/test_scheduler_recovery.cpp). The attribution and late-frame reviewers rechecked the fixes. The original checker, manifest and trace are preserved under `review-c/phase-b/` in the run directory.
 
-The external `simulate.ps1` and `python <run>/check.py` reproduced the same 33-ticket trace, verified 114 snapshots and 18 simulated smoke cases, and rejected 11 mutations. Python 3.12.10 passed 86 tests with `python -m unittest discover -s test -v`. The [offline checks](../verification.md#offline-checks) for probe self-test, 30 bundled snapshots, version and `python scripts/check_docs.py` passed. The previous wrapper receipt for 35 CTests covers F2 at `4036c99`. Wrapper acceptance and CI for the review edits remain pending.
+**Phase d acceptance, `b49799bd1ede5580ae05947847ec582a527e7991`.** The wrapper verified clean, synchronized main. Receipt `local-checks/20261212-091258-acceptance-61484/receipt.json` records passing whitespace, Release Ninja configure and build, and 35/35 CTests. All 11 [CI jobs](https://github.com/janhavelka/SEN059x/actions/runs/48951028461) passed on this revision.
+
+Four fresh reviewers checked the changes from `48fbba0`, manufacturer frames and callers, per-binding attribution, late replies, acoustic controls and the S1 reference. No new findings. In phases c and d the external `simulate.ps1` and `python <run>/check.py` reproduced the same 33-ticket trace, verified 114 binding snapshots and 18 simulated smoke cases, and rejected 11 mutations. Three further checks rejected a reset sample age after CRC failure, a cleared quarantine and a peer sample replaced by the late reply. The original trace passed again.
+
+Phase d logs are in `acceptance-d-091258/` under the run directory. With that path as `<accept>`, `python test/native/run_fault_campaign.py --build-dir <accept>/host` passed 1,758 simulated cases in 534 transcripts. All 18 smoke requests matched the expected bytes across both SKUs and three host profiles. Python 3.12.10 passed 86 tests with `python -m unittest discover -s test -v`. The [offline checks](../verification.md#offline-checks) for probe self-test, 30 bundled snapshots, version and `python scripts/check_docs.py` passed.
+
+Resume with the [fixture inventory and isolated smoke reads](bench-shared-bus.md#fixture-and-read-only-preflight). M1–M2 require at least two uniquely addressed heads on one owner. M3–M4 require four heads, individual baselines and controlled sequences. For SEN0592, S1 lacks a calibrated reference and uncertainty, S2 an authorized isolated range trial with restoration, S3 an analyser capture and sample rate, and S4 authorized power cycles. No physical recovery or restoration was verified.
 
 ## Follow-ups
 
@@ -96,7 +102,7 @@ Each active follow-up has one row here. Set its status when work starts or stops
 | Follow-up | Output | Status |
 | --- | --- | --- |
 | F2 | `bench-sen0591` | Blocked |
-| F3 | `bench-shared-bus` | In progress |
+| F3 | `bench-shared-bus` | Blocked |
 
 Both depend on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
 
