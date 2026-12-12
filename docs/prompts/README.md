@@ -11,6 +11,8 @@ This folder holds the active follow-up prompts and the rules for executing them.
 
 The status comes from [PROGRESS](PROGRESS.md), which stays authoritative. Both follow-ups need the F1 corrective revision `9effb6c` and a passing CI run on it, recorded in the F1 entry. The current specifications they use are the [CLI contract](../cli-contract.md), the [verification commands](../verification.md), the [build profiles](../versions.md) and the [operation cases](../reference/protocol/operations.csv). Run `python scripts/check_docs.py` after changing a follow-up, its ledger row, a link or an operation case.
 
+The scheduled runner continues the active follow-up or picks the first Planned row in ledger order. F2 and F3 can start with their offline preparation. Record missing fixture or operator evidence against the affected physical rows. After a Partial or Blocked handoff, set the row to Planned when its prerequisites change to queue it again.
+
 ## Run one follow-up
 
 ```text
