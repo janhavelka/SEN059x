@@ -51,13 +51,21 @@ Superseded behaviour: the stage 11 rule that only an attributable late reply or 
 
 Open: SEN0591 for every row (F2); a no-target capture through the new console (F3 row S2), because this run saw a steady target at about 615 mm even at range level 1.
 
+### F2 — SEN0591 bench parity
+
+**In progress, output [`bench-sen0591`](bench-sen0591.md).** On 12 December 2026 the offline preflight started on clean, synchronized main at `bfa9c3bee579de59d1b7416ba83a9fa21c203d82`. F1's `9effb6c` and passing run 48819425999 are recorded above. Since F1, the native test changes move the operation table references and update comments. The owner, codec and host client are unchanged.
+
+The report records the fixture gate, O1–O10, the commissioning matrix with stages 28–29 reconciled against the SEN0592 archive, build identities and checks. All three bench builds and the offline Python and host campaigns passed. Native CTest awaits the wrapper receipt for this revision. No live session began. No firmware was uploaded, no state was established or changed, and marker recovery remains unqualified on SEN0591. No software or device-reference changes.
+
+The source review checked the smoke frames and automatic probe startup. Parallel evidence and ordering reviews identified two gaps in the report. It now separates all 16 key/path rows, includes stage 28 in the same table and flags the raw tools' failure to stop after timeout or missing ACK. Both reviewers rechecked the fixes. The offline frame check, bad-CRC control, matrix inventory and `python scripts/check_docs.py` passed. All 11 jobs passed on the [starting revision](https://github.com/janhavelka/SEN059x/actions/runs/48945430612). The documentation checkpoint needs its own wrapper results.
+
 ## Follow-ups
 
 Each active follow-up has one row here. Set its status when work starts or stops, and add its evidence entry under the physical evidence above. [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md) · [F3 — Shared bus and remaining SEN0592 rows](followup/F3-shared-bus-bench.md)
 
 | Follow-up | Output | Status |
 | --- | --- | --- |
-| F2 | `bench-sen0591` | Planned |
+| F2 | `bench-sen0591` | In progress |
 | F3 | `bench-shared-bus` | Planned |
 
 Both depend on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
