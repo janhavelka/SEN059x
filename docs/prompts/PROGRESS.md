@@ -73,6 +73,18 @@ With `<accept>` set to `C:/esp/build/sen059x-loop/f2-20261212-084245`, `python t
 
 Two fresh reviewers checked the observation rows and reconstructed the archived ordering and write evidence. One clarification in the report distinguishes the SEN0592 console's cleanup timeout from a missing reply. The reviewer rechecked it. `python <accept>/verify_capture.py` confirmed matching CRC-valid replies and independent addressed readbacks in both runs. No SEN0591 result was inferred.
 
+### F3 — Shared bus and remaining SEN0592 rows
+
+**In progress, output [`bench-shared-bus`](bench-shared-bus.md).** Phase b began on 12 December 2026 on clean synchronized main at [`48fbba008fbced658dc7fd4756d479cb877beb69`](https://github.com/janhavelka/SEN059x/actions/runs/48948881911) with passing CI. F1's corrective commit and successful run 48819425999 are recorded above. The owner, adapter, codec and scheduler recovery tests are unchanged since `9effb6c`. F2 closed Blocked. SEN0591 ordering remains unqualified.
+
+Zero heads verified or tested. Physical count and installation unknown. No serial session, writes or final readbacks. [M1–M4 and S1–S4](bench-shared-bus.md#physical-rows) remain untested. The report records the external ESP32-S3 application and console builds, fixture requirements and [isolated SEN0592 evidence](bench-shared-bus.md#what-the-isolated-archive-shows). No published software changed.
+
+Evidence in `C:/esp/build/sen059x-loop/f3-20261212-085205/` includes the source manifests, firmware, logs and [offline replay](bench-shared-bus.md#offline-replay). The bench application and console compiled and linked. The external simulation exercised four retained bindings, peer service, late frames, guard settlement, two marker shapes and CRC failure. No physical qualification follows from the simulation.
+
+The source review traced the board adapter and marker dispatch. Independent reviewers reconstructed attribution, challenged late replies and acoustic claims, and checked the SEN0592 archive for reference measurements. The report distinguishes the three simulated clocks. The external checker originally accepted a peer sample moved to the wrong slot. It now compares both histories and rejects moved and duplicated samples. The original trace passed with 33 requests and 33 terminals. No calibrated reference was found.
+
+The external `simulate.ps1` and `python <run>/check.py` passed. Python 3.12.10 passed 86 tests with `python -m unittest discover -s test -v`. The [offline checks](../verification.md#offline-checks) for probe self-test, 30 snapshots, version and `python scripts/check_docs.py` passed. The previous wrapper receipt for 35 CTests covers F2 at `4036c99`. Acceptance and CI on the F3 revision remain pending.
+
 ## Follow-ups
 
 Each active follow-up has one row here. Set its status when work starts or stops, and add its evidence entry under the physical evidence above. [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md) · [F3 — Shared bus and remaining SEN0592 rows](followup/F3-shared-bus-bench.md)
@@ -80,7 +92,7 @@ Each active follow-up has one row here. Set its status when work starts or stops
 | Follow-up | Output | Status |
 | --- | --- | --- |
 | F2 | `bench-sen0591` | Blocked |
-| F3 | `bench-shared-bus` | Planned |
+| F3 | `bench-shared-bus` | In progress |
 
 Both depend on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
 

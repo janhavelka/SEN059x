@@ -35,6 +35,12 @@ DFRobot's product photos show four individually terminated leads on the SEN0591 
 
 On a non-isolated multidrop bus, provide a common reference, terminate the two physical ends of the trunk, and apply bias at one location if the network needs it. The sensor manuals leave internal termination and bias unspecified. Both Arduino examples use a DFR0259 shield and set the serial monitor to 115200 baud. [Modbus Serial Line V1.02, §§3.3.2 and 3.4](originals/modbus/Modbus_over_serial_line_V1_02.pdf#page=22) · [Shield switches and sample behavior](protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
+The [F3 preflight record](../prompts/bench-shared-bus.md) of 12 December
+2026 covers an offline ESP32-S3 build and simulated traffic. No heads or
+shared wiring could be verified. The installation, recovery and acoustic
+tests remain open. Local build and simulation evidence is in
+`C:/esp/build/sen059x-loop/f3-20261212-085205/`.
+
 ## First SEN0592 bench session
 
 1. Check the physical SKU marking and connect one sensor to one RS485 controller. A regulated 5 V bench supply is within both SKU ratings. Measure it across red and black at the sensor, connect white to A and yellow to B, and provide a common reference for a non-isolated link. Keep sensor supply voltage off the controller's UART pins. Wait at least one second after powering the sensor. [SEN0592 ratings and harness](https://wiki.dfrobot.com/sen0592/) · [ESP32-S3 wiring](../../examples/espidf_basic/README.md)

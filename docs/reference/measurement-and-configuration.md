@@ -162,6 +162,13 @@ on the beam angle but give no direction or magnitude for the change.
 
 ## SEN0592 bench evidence
 
+The [12 December 2026 archive review](../prompts/bench-shared-bus.md#what-the-isolated-archive-shows)
+found that the later level-1 series on the isolated SEN0592 spanned
+608–622 mm with a median of 615 mm. The target distance was uncalibrated.
+No new fixture was verified for F3. The controlled no-target comparison,
+reference accuracy, wire timing and power-cycle recurrence remain open.
+The offline checks are in `C:/esp/build/sen059x-loop/f3-20261212-085205/`.
+
 The SEN0592 observations in this guide come from one marked unit on
 11 December 2026. It was connected to an ESP32-S3 board through a
 transceiver with DE and /RE tied together, at address 1 and 115200 baud

@@ -11,6 +11,13 @@ carries the remaining SEN0592 rows.
 
 ### Which bench run should come next?
 
+On 12 December 2026, [F3 preflight](prompts/bench-shared-bus.md) found no
+verified shared-bus inventory. The external application exercised four
+simulated bindings in `C:/esp/build/sen059x-loop/f3-20261212-085205/`.
+Physical recovery needs at least two identified heads. Acoustic comparisons
+need four and a baseline for each. The earlier isolated SEN0592 record
+cannot establish either result.
+
 **Example.** One isolated SEN0592 has been through measurement and
 commissioning runs. A product also needs the SEN0591, and a four-head
 installation needs evidence that a single isolated unit cannot give. The
