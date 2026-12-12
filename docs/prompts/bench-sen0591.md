@@ -59,8 +59,8 @@ with native USB, TX16, DE17 and RX18. Full binary hashes are in `firmware.sha256
   grant maintenance internally and assume COM18, fixed endpoints and SEN0592
   words. Neither supplies authorization or a SEN0591 restore target.
   A failed check in `hil2.py` lines 56–59 only logs the result. In
-  `hil2.jsonl` lines 292–297 the vendor threshold send timed out, the addressed
-  read returned 800, and the script granted another write and sent a vendor
+  `hil2.jsonl` lines 292–297 cleanup timed out after the vendor threshold send,
+  the addressed read returned 800, and the script granted another write and sent a vendor
   address change. F2 requires a safe stop even if a later read finds the change.
 - `raw.py` opens the default port with reset risk, uses an old log path and
   immediately executes its command list after startup. Keep each trial in one
@@ -165,10 +165,14 @@ records. R contains raw frames. An open cell has no supporting capture here.
   R161, 177, 193 and 209 show replies to probes at displayed 15 ms for
   19200–76800, and R221 shows 0 ms for 115200. These samples cannot establish
   the stage 29 estimate of readiness under 15 ms from the ACK's last byte.
-- **Readback and persistence.** SEN0592 R9–16 shows vendor replies from 5 and
-  separate addressed reads. F292–301 had responder timeouts, followed by
-  successful responder diagnostics and separate reads in F330–339. In table
-  order, R249–284 shows changes and reads of 5, 3, 0, 1234, 2, 1, 3, 4.
+- **Vendor readback.** SEN0592 R9–16 shows vendor replies from 5 and separate
+  addressed reads. At F292 and F297 the console recorded a successful send
+  and eight device-origin bytes with a valid CRC each time. Cleanup timed out
+  at 56 ms, so the console reported no responder. At F330 and F335 it identified
+  responder 1 from identical frames. Separate addressed reads confirmed
+  threshold 800 mm (F294, F332) and address 5 (F300, F338) in both runs.
+- **Persistence.** In table order, SEN0592 R249–284 shows changes and reads
+  of 5, 3, 0, 1234, 2, 1, 3, 4.
   R299–332 shows restoration and reads of 1, 9, 1, 2050, 4, 0, 1, 5, matching
   H237–244 and F373–380. The earlier ledger reports persistence. R lacks a
   marked power-cycle boundary and a distinct second complete changed-state

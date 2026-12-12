@@ -6,7 +6,7 @@ This folder holds the active follow-up prompts and the rules for executing them.
 
 | Prompt | Scope | Output | Status |
 | --- | --- | --- | --- |
-| [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md) | Repeat the SEN0592 bench observations on one marked, isolated SEN0591 under a written authorization record, then restore it. | `bench-sen0591` | In progress |
+| [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md) | Repeat the SEN0592 bench observations on one marked, isolated SEN0591 under a written authorization record, then restore it. | `bench-sen0591` | Blocked |
 | [F3 — Shared bus and remaining SEN0592 rows](followup/F3-shared-bus-bench.md) | Read-only multidrop and acoustic qualification with several heads on one owner, plus the open SEN0592 reference, no-target, wire-timing and power-up rows. | `bench-shared-bus` | Planned |
 
 The status comes from [PROGRESS](PROGRESS.md), which stays authoritative. Both follow-ups need the F1 corrective revision `9effb6c` and a passing CI run on it, recorded in the F1 entry. The current specifications they use are the [CLI contract](../cli-contract.md), the [verification commands](../verification.md), the [build profiles](../versions.md) and the [operation cases](../reference/protocol/operations.csv). Run `python scripts/check_docs.py` after changing a follow-up, its ledger row, a link or an operation case.

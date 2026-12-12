@@ -53,17 +53,25 @@ Open: SEN0591 for every row (F2); a no-target capture through the new console (F
 
 ### F2 — SEN0591 bench parity
 
-**In progress, output [`bench-sen0591`](bench-sen0591.md).** On 12 December 2026 the offline preflight started on clean, synchronized main at `bfa9c3bee579de59d1b7416ba83a9fa21c203d82`. F1's `9effb6c` and passing run 48819425999 are recorded above. Since F1, the native test changes move the operation table references and update comments. The owner, codec and host client are unchanged.
+**Blocked, output [`bench-sen0591`](bench-sen0591.md).** On 12 December 2026 the offline preflight started on clean, synchronized main at `bfa9c3bee579de59d1b7416ba83a9fa21c203d82`. F1's `9effb6c` and passing run 48819425999 are recorded above. Since F1, the native test changes move the operation table references and update comments. The owner, codec and host client are unchanged.
 
-The report records the fixture gate, O1–O10, the commissioning matrix with stages 28–29 reconciled against the SEN0592 archive, build identities and checks. All three bench builds and the offline Python and host campaigns passed. No live session began. No firmware was uploaded, no state was established or changed, and marker recovery remains unqualified on SEN0591. No software or device-reference changes.
+No marked SEN0591 on an isolated single-master bus was verified. The supply at the sensor, wiring, board, endpoint and target geometry remain unknown. No live session began. There was no upload, bus traffic, as-found snapshot or verified final state. Neither restoration nor a safe stop was attempted. The three ESP32-S3 bench builds passed. No software or device-reference changes were made.
+
+All [O1–O10 observations](bench-sen0591.md#sen0591-observations) remain untested, including host reattachment. Without ordering captures, marker recovery remains unqualified on SEN0591. No written operator record covered any of the [16 commissioning rows](bench-sen0591.md#commissioning-and-previous-bench-evidence), eight baud rates, extended addresses 248–254, restoration or power cycling. Resume with the [fixture checks and read-only smoke test](bench-sen0591.md#fixture-gate). Obtain per-change authorization before writes and separate permission for vendor sends and power cycles.
 
 The source review checked the smoke frames and automatic probe startup. Parallel evidence and ordering reviews identified two gaps in the report. It now separates all 16 key/path rows, includes stage 28 in the same table and flags the raw tools' failure to stop after timeout or missing ACK. Both reviewers rechecked the fixes. The offline frame check, bad-CRC control, matrix inventory and `python scripts/check_docs.py` passed. All 11 jobs passed on the [starting revision](https://github.com/janhavelka/SEN059x/actions/runs/48945430612).
 
-**Phase c review, `bfa9c3b` through `d7e5ae8`.** The wrapper confirmed synchronized main at `d7e5ae8`. All 11 [checkpoint CI jobs](https://github.com/janhavelka/SEN059x/actions/runs/48946839231) passed, including 35 native tests, 86 Python tests and 1,758 simulated cases in 534 transcripts. The available local native and acceptance receipts predate F1.
+**Phase c review, `bfa9c3b` through `d7e5ae8`.** The wrapper confirmed synchronized main at `d7e5ae8`. All 11 [checkpoint CI jobs](https://github.com/janhavelka/SEN059x/actions/runs/48946839231) passed, including 35 native tests, 86 Python tests and 1,758 simulated cases in 534 transcripts.
 
 Fresh parallel reviews checked observations against captures and reconstructed ordering, write authorization and readbacks. The report now flags continued writes after failure, unchecked TX counts and the raw tool's short measurement timeout. The stage 29 summary and report separate the failed original baud checks from the F1 rerun. Archived probe times start after the closure wait and cannot establish the earlier readiness estimates from ACK end. The only overlap captures are from SEN0592. All SEN0591 trials remain open.
 
-Both reviewers rechecked the fixes. With `<run>` set to `C:/esp/build/sen059x-loop/f2-20261212-081008`, `python <run>/check.py` and `python <run>/review.py` from the checkout verified the archived frames, smoke requests, ten overlap records and 16 commissioning rows. The checks rejected a bad CRC, duplicate observation, missing key and false pass. Python discovery, the probe self-test, snapshot and version checks, and `python scripts/check_docs.py` passed. The review edits still need their own acceptance receipt and CI.
+Both reviewers rechecked the fixes. With `<run>` set to `C:/esp/build/sen059x-loop/f2-20261212-081008`, `python <run>/check.py` and `python <run>/review.py` from the checkout verified the archived frames, smoke requests, ten overlap records and 16 commissioning rows. The checks rejected a bad CRC, duplicate observation, missing key and false pass.
+
+**Phase d acceptance, `4036c99360a9ccf08323331da54d8255e34cd20e`.** The wrapper verified synchronized main and a clean source tree. Receipt `local-checks/20261212-084246-acceptance-57448/receipt.json` records passing whitespace, Release Ninja configure and build with GCC 15.1.0, and 35/35 CTests. All 11 [CI jobs](https://github.com/janhavelka/SEN059x/actions/runs/48948385845) passed on this revision.
+
+With `<accept>` set to `C:/esp/build/sen059x-loop/f2-20261212-084245`, `python test/native/run_fault_campaign.py --build-dir <accept>/host` passed 1,758 simulated cases in 534 transcripts across both SKUs and three profiles. Python 3.12.10 passed 86 tests with `python -m unittest discover -s test -v`. The two external checks above, three firmware hashes, probe self-test, 30 snapshot hashes, version check and `python scripts/check_docs.py` passed.
+
+Two fresh reviewers checked the observation rows and reconstructed the archived ordering and write evidence. One clarification in the report distinguishes the SEN0592 console's cleanup timeout from a missing reply. The reviewer rechecked it. `python <accept>/verify_capture.py` confirmed matching CRC-valid replies and independent addressed readbacks in both runs. No SEN0591 result was inferred.
 
 ## Follow-ups
 
@@ -71,7 +79,7 @@ Each active follow-up has one row here. Set its status when work starts or stops
 
 | Follow-up | Output | Status |
 | --- | --- | --- |
-| F2 | `bench-sen0591` | In progress |
+| F2 | `bench-sen0591` | Blocked |
 | F3 | `bench-shared-bus` | Planned |
 
 Both depend on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
