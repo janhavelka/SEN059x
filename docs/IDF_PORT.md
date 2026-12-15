@@ -52,7 +52,7 @@ mkdir -p .pio
 pio pkg pack . --output .pio/sen059x-pio.tar.gz
 compote component pack --name sen059x --project-dir . --dest-dir .pio/idf-pack
 python scripts/check_package.py --archive .pio/sen059x-pio.tar.gz --prepare-idf .pio/pio-consumer
-python scripts/check_package.py --archive .pio/idf-pack/sen059x_0.0.0-dev.0.tgz --prepare-idf .pio/native-consumer
+python scripts/check_package.py --archive .pio/idf-pack/sen059x_1.0.0.tgz --prepare-idf .pio/native-consumer
 ```
 
 Use the path printed by Compote if the archive filename differs. The checker

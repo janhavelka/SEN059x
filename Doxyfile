@@ -1,6 +1,6 @@
 # SEN059x code reference. Generate from the repository root with doxygen Doxyfile.
 PROJECT_NAME           = "SEN059x"
-PROJECT_NUMBER         = "0.0.0-dev.0"
+PROJECT_NUMBER         = "1.0.0"
 PROJECT_BRIEF          = "DFRobot SEN0591 and SEN0592 Modbus RTU bench reference"
 OUTPUT_DIRECTORY       = docs/doxygen
 OUTPUT_LANGUAGE        = English

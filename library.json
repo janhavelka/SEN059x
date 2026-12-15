@@ -1,7 +1,7 @@
 {
   "name": "SEN059x",
-  "version": "0.0.0-dev.0",
-  "description": "Development package for DFRobot SEN0591 and SEN0592 RS485 ultrasonic distance sensors, with portable Modbus RTU framing and diagnostics.",
+  "version": "1.0.0",
+  "description": "Library for DFRobot SEN0591 and SEN0592 RS485 ultrasonic distance sensors, with portable Modbus RTU framing and diagnostics.",
   "keywords": ["dfrobot", "sen0591", "sen0592", "rs485", "modbus-rtu", "ultrasonic"],
   "authors": [
     {

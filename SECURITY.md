@@ -1,9 +1,8 @@
 # Security policy
 
-SEN059x is in pre-release development. Reports can cover the current source
-tree, the example consoles and serial probes, package tooling and reference
-downloads. Identify
-the affected commit so the maintainer can inspect the same revision.
+Reports can cover the latest release, the current source tree, the example
+consoles and serial probes, package tooling and reference downloads. Identify
+the affected release or commit so the maintainer can inspect the same revision.
 
 ## Private reports
 

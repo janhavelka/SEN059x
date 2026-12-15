@@ -126,7 +126,7 @@ establish the behaviour of other units, firmware or the SEN0591.
 
 ## Install the library
 
-The current development version is `0.0.0-dev.0`. From a source checkout,
+The current release is `1.0.0`. From a source checkout,
 produce the PlatformIO archive with `pio pkg pack . --output sen059x.tar.gz`.
 From the root of a PlatformIO consumer project, install it with
 `pio pkg install --library /absolute/path/to/sen059x.tar.gz`.

@@ -1,6 +1,6 @@
 # Contributing to SEN059x
 
-SEN059x is in development for the DFRobot SEN0591 and SEN0592. Contributions
+SEN059x is a library for the DFRobot SEN0591 and SEN0592. Contributions
 can improve the protocol references, captured frames, the portable codec, the
 example bus owner and consoles, packaging and bench evidence. The
 [README](README.md) describes the current scope and the evidence per model.

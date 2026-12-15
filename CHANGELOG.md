@@ -4,6 +4,10 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+## [1.0.0] - 2026-12-15
+
+First release. SEN0592 support is verified on the bench with up to three units on one bus. SEN0591 support follows the manufacturer documents and has no bench observation yet.
+
 ### Added
 
 - A portable C++17 core under `<SEN059x/SEN059x.h>` with explicit model and register selectors, addressed request context, and status and Modbus exception diagnostics. A desktop CTest harness and an ESP-IDF package fixture exercise the linked API.
@@ -28,4 +32,5 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 - Operator guides for a first console read, isolated commissioning and recovery after an uncertain write, a SEN0592 bench setup guide, a comparison with related sensors and a C++17 example that builds from either package archive.
 - Contributor, security and agent guidance, and a description of FieldCore-node's RS485 bus ownership.
 
-[Unreleased]: https://github.com/janhavelka/SEN059x/commits/main/
+[Unreleased]: https://github.com/janhavelka/SEN059x/compare/v1.0.0...HEAD
+[1.0.0]: https://github.com/janhavelka/SEN059x/releases/tag/v1.0.0
