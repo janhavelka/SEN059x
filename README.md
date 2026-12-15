@@ -239,7 +239,7 @@ After a request ends without an attributable reply, the example owner holds
 the wire for a late-reply guard and then settles it on a quiet line. Before
 the next request to the same address and baud it sends one attribution
 marker read, whose words it discards. Without the marker's reply, that
-endpoint stays quarantined until 10 s after its last failure. Other
+endpoint stays quarantined until 1 s after its last failure. Other
 addresses proceed after the guard. Before every transmission, including a
 marker, the owner also discards unsolicited bytes and waits for one RTU frame
 gap of silence within that request's deadline. A silent timeout therefore

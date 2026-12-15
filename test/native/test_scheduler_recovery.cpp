@@ -114,13 +114,13 @@ void silentTimeoutMarker(DeviceModel model) {
   f.drain(695);
   f.poll(160000);
   f.take(distance, 80, 1, Err::TIMEOUT);
-  // Guard: the 140 ms table 1 maximum, the 7-byte reply and one closure after the timeout.
-  constexpr std::uint64_t GUARD_END = 160000 + 140000 + 608 + 1750;
+  // Guard: the 20 ms owner gap, the 7-byte reply and one closure after the timeout.
+  constexpr std::uint64_t GUARD_END = 160000 + RETIRED_GUARD_US + 608 + 1750;
   CHECK(f.owner.guardUntilUs() == GUARD_END && !f.owner.settled());
   const auto temperature = f.submit(0, TEMPERATURE, 81, 1, 900000);
   const auto peer = f.submit(1, DISTANCE, 82, 1, 900000);
   f.port.deliver({0x55});  // Noise inside the guard is discarded and never attributed.
-  f.poll(200000);
+  f.poll(170000);
   CHECK(f.owner.counters().discardedBytes == 1 && f.port.writes.size() == 1);
   f.poll(GUARD_END - 1);
   CHECK(!f.owner.settled() && f.port.writes.size() == 1);
@@ -213,7 +213,7 @@ void wakeDrivenSettlement() {
     wake = f.poll(std::max(wake, f.port.time));
   }
   CHECK(f.port.writes.size() == 2 && f.port.writes.back() == PEER_REQUEST);
-  CHECK(f.port.time >= 160000 + 142358 && f.port.time < 160000 + 142358 + 2000);
+  CHECK(f.port.time >= 160000 + 22358 && f.port.time < 160000 + 22358 + 2000);
   f.take(distance, 100, 1, Err::TIMEOUT);
   f.drain(f.port.time + 695);
   f.reply(f.port.time + 10000, PEER_REPLY);
@@ -274,11 +274,12 @@ void quarantineCapacity() {
     const auto address = static_cast<std::uint8_t>(10 + i);
     CHECK(t.owner.bind(0, DeviceModel::SEN0591, address, 115200));
     const auto start = t.port.time;
-    const auto ticket = t.submit(0, TEMPERATURE, 130 + i, 1, start + 160000);
+    // Short deadlines retire all 17 requests within one horizon of the first settlement.
+    const auto ticket = t.submit(0, TEMPERATURE, 130 + i, 1, start + 30000);
     t.poll(start);
     CHECK(t.port.writes.size() == i + 1 && t.port.writes.back()[0] == address);
     t.drain(start + 695);
-    t.poll(start + 160000);
+    t.poll(start + 30000);
     ScheduledResult result;
     CHECK(t.owner.take(ticket, result) && result.status.code == Err::TIMEOUT);
     t.poll(*t.owner.guardUntilUs());
@@ -338,9 +339,9 @@ void cancelDuringDrainAndRebind() {
   f.port.time = 695;
   f.port.drained = true;
   CHECK(!f.owner.recover() && !f.port.transmitting);
-  // The guard starts at the drain: 140 ms SEN0591 maximum, 7-byte reply and one closure.
-  CHECK(f.owner.guardUntilUs() == 695u + 140000u + 608u + 1750u);
-  f.poll(143000);
+  // The guard starts at the drain: 20 ms owner gap, 7-byte reply and one closure.
+  CHECK(f.owner.guardUntilUs() == 695u + RETIRED_GUARD_US + 608u + 1750u);
+  f.poll(20000);
   CHECK(f.port.writes.size() == 1 && !f.owner.settled());
   f.port.deliver(LATE_DISTANCE);
   CHECK(f.owner.recover() && f.owner.quarantine()[0] == std::nullopt);
@@ -431,7 +432,7 @@ void shortWriteRequiresIsolation() {
   // A partial request has no attributable reply. Bytes inside the guard are discarded.
   f.port.deliver(LATE_DISTANCE);
   CHECK(!f.owner.recover() && !f.owner.settled() && f.owner.counters().discardedBytes == 7);
-  f.poll(100000);
+  f.poll(15000);
   CHECK(f.port.writes.size() == 1 && f.owner.health(0).totalFailures == 0);
   f.port.isolationVerified = true;
   CHECK(f.owner.recoverIsolated() && f.owner.settled() && !f.owner.quarantined({1, 115200}));

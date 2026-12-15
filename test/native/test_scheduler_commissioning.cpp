@@ -348,8 +348,8 @@ void silentNewBaud(DeviceModel model) {
   t.drain(135000);
   t.poll(220000);
   historical(t, BAUD, 20);
-  // Guard: 50 ms setting allowance, a 7-byte reply and one closure, all at 9600 baud.
-  CHECK(t.owner.guardUntilUs() == 220000u + 50000u + 7292u + 3646u);
+  // Guard: 20 ms owner gap, a 7-byte reply and one closure, all at 9600 baud.
+  CHECK(t.owner.guardUntilUs() == 220000u + RETIRED_GUARD_US + 7292u + 3646u);
   CHECK(!t.owner.settled() && !t.owner.recover());
   t.poll(250000);  // The peer still has time, but the guard keeps the wire reserved.
   ScheduledResult pending;

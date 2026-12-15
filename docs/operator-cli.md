@@ -68,11 +68,11 @@ both endpoints are candidates until a setting read establishes the link.
 A request that ends without an attributable reply retires the wire. A
 timeout result shows the cleanup `BUS_BUSY` "Wire settlement required". The
 owner then keeps the wire reserved for a late-reply guard. The guard lasts
-from the terminal or TX drain for the documented device maximum of the
-retired request, the reply time and one RTU frame gap. The device maximum
-adds 750 ms for processed distance, 140 ms for each other measurement word
-and 50 ms per configuration word or write. A retired marker allows one
-ranging cycle. A complete attributable late reply inside the guard settles
+from the terminal or TX drain for 20 ms, the reply time and one RTU frame
+gap. The request's deadline already covered the documented device maximum:
+750 ms for processed distance, 140 ms for each other measurement word and
+50 ms per configuration word or write, or one ranging cycle for a marker.
+A complete attributable late reply inside the guard settles
 the wire at once. Other bytes are discarded. After the guard the wire
 settles on one frame gap of silence. The owner does this in its normal
 service loop, so a silent timeout needs no controller restart or sensor
@@ -100,7 +100,7 @@ the marker fails, the waiting request ends with `LINK_LOST` "Endpoint
 attribution unresolved" and sends nothing of its own. The quarantine
 remains for the next request.
 
-A quarantine entry expires 10 s after the last failure at that endpoint.
+A quarantine entry expires 1 s after the last failure at that endpoint.
 When replies of all three marker lengths may still arrive late, no marker
 is possible. Requests to that endpoint then end with `LINK_LOST`
 "Endpoint attribution unresolved" and zero transfers until the entry

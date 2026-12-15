@@ -9,8 +9,9 @@ namespace SEN059x::example {
 inline constexpr std::uint32_t EXAMPLE_SAMPLE_MAX_AGE_MS = 1000;
 
 // Owner policy after an acknowledged rate change: hold the wire with DE in receive before the
-// verification FC03 at the new rate. A SEN0592 bench run (2026-12-11) ignored requests for
-// 20-30 ms after the ACK at 4800-14400 baud and under 15 ms at higher rates.
+// verification FC03 at the new rate. On one SEN0592 (bench, 2026-12-14), the first of the
+// probes at 2/10/20/30/50 ms after the ACK to answer was at 50 ms (4800 baud) and at 30 ms or
+// less above.
 inline constexpr std::uint64_t BAUD_SWITCH_HOLDOFF_US = 100000;
 
 // Unattributed traffic and attribution recovery on the shared wire, across all bindings.
@@ -21,9 +22,17 @@ struct OwnerCounters {
   std::uint64_t markerFailures = 0;  // Markers that ended without their distinct reply.
 };
 
+// Owner policy after a transmitted request ends without an attributable reply. Its response
+// deadline already covers the documented device maximum, and a Modbus RTU master aborts the
+// transaction when that response time-out expires (Serial Line V1.02, section 2.4.1). The
+// wire stays reserved only for FieldCore-node's 20 ms inter-request gap plus the retired
+// reply's serialization and one RTU closure, so a slightly overrunning reply is not cut.
+inline constexpr std::uint32_t RETIRED_GUARD_US = 20000;
+
 // Owner policy: a reply later than this after its request's wire settled is treated as
 // impossible. It bounds how long an endpoint stays quarantined after its last failure.
-inline constexpr std::uint64_t LATE_REPLY_HORIZON_US = 10000000;
+// One second exceeds the longest documented device maximum (750 ms, processed distance).
+inline constexpr std::uint64_t LATE_REPLY_HORIZON_US = 1000000;
 
 // An endpoint whose last transmitted request ended without an attributable reply. Bit
 // flags record the reply lengths (7, 8, 9 or 11 bytes) that could still arrive late.

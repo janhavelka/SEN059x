@@ -222,8 +222,8 @@ void checkGuardSettlesVendor(DeviceModel model) {
   t.drain(22700);
   t.poll(23000);
   CHECK(t.collect(ticket).exchange.status.code == Err::TIMEOUT && !t.owner.settled());
-  // FC06 allowance, one 8-byte reply and one closure after the deadline.
-  CHECK(t.owner.guardUntilUs() == 23000u + 50000u + 695u + 1750u);
+  // The 20 ms owner gap, one 8-byte reply and one closure after the deadline.
+  CHECK(t.owner.guardUntilUs() == 23000u + example::RETIRED_GUARD_US + 695u + 1750u);
   t.port.deliver({1, 6, 2, 6, 2, 0xEE, 0xE9, 0x5F});  // Discarded inside the guard.
   t.poll(50000);
   CHECK(!t.owner.settled() && t.owner.counters().discardedBytes == 8);

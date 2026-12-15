@@ -223,7 +223,7 @@ late-reply guard, a retired full request can settle on a separately observed, co
 device reply. Recovery discards that reply. Other bytes are discarded and counted. After
 the guard the wire settles on one RTU frame gap of silence with an empty FIFO. Before the
 next request to the same address and baud, the owner sends one attribution marker and
-discards its words. The quarantine expires 10 s after the last failure at that
+discards its words. The quarantine expires 1 s after the last failure at that
 endpoint. Before every transmission it also discards unsolicited RX and waits for one
 frame gap of silence within that request's deadline. A partial send or lost reply
 therefore needs no controller restart. `status` shows the guard end and any pending

@@ -836,8 +836,8 @@ void Scheduler::retire(const ExchangeResult& wire, bool marker, std::optional<En
   std::uint32_t interCharacterUs = 0, closureUs = 0;
   rtuTiming(wire.request.baud, interCharacterUs, closureUs);
   const auto reply = responder ? 8u : replyLength(context);
-  const auto allowance = marker ? markerAllowanceUs(context) : deviceAllowanceUs(context);
-  guardSpanUs_ = std::uint64_t{allowance} + serializationUs(reply, wire.request.baud) + closureUs;
+  guardSpanUs_ =
+      std::uint64_t{RETIRED_GUARD_US} + serializationUs(reply, wire.request.baud) + closureUs;
   guardUntil_.reset();
   if (!needsDrain_) {
     // The terminal follows DE release, so it is the epoch of the possible late reply.
