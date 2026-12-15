@@ -73,11 +73,20 @@ With `<accept>` set to `C:/esp/build/sen059x-loop/f2-20261212-084245`, `python t
 
 Two fresh reviewers checked the observation rows and reconstructed the archived ordering and write evidence. One clarification in the report distinguishes the SEN0592 console's cleanup timeout from a missing reply. The reviewer rechecked it. `python <accept>/verify_capture.py` confirmed matching CRC-valid replies and independent addressed readbacks in both runs. No SEN0591 result was inferred.
 
+**14 December, tools ready and still Blocked.** No SEN0591 is connected yet. The reviewed tool copies the Tools section requires are in `C:/esp/build/sen059x-loop/hw-20261214/`, with diffs against the unchanged archive:
+- `hil3.py`: an SKU-neutral console runner. It requires a port and model, keeps an as-found snapshot as the restore target, gates each write and safe-stops.
+- `rawfw2` and `raw2.py`: the raw-frame tool checks the TX count, refuses to switch rate without an exact ACK, and adds the single-probe `bc1`. The driver opens without a reset and stops on a timeout, `TXERR` or `NOACK`.
+- `frames.md`: the Work item 6 frames, checked by `raw2_selftest.py`.
+
+The Work item 8 procedure was qualified on the isolated SEN0592 in 64 trials, outside F2's own rows. F2 forbids SEN0592 writes, so these baud writes ran under the owner's written permission in the 14 December session to use this bench's hardware, not under an F2 authorization record. No per-frame approval was requested. Each trial started from a rate verified by addressed read, made one transition and sent one probe. It read back at the new rate at least 200 ms after the ACK. The unit finished at its as-found words.
+
+These SEN0592 results replace the stage 29 timing estimate in the [configuration reference](../reference/measurement-and-configuration.md#configuration-on-the-rs485-models), which the archive could not support. The 100 ms `BAUD_SWITCH_HOLDOFF_US` is longer than the slowest first answer, 50 ms at 4800. These trials did not exercise the holdoff path itself; the F1 console rerun did, at all eight rates. Every SEN0591 row remains open, and the SEN0591 run still needs its own authorization record.
+
 ### F3 — Shared bus and remaining SEN0592 rows
 
-**Blocked, output [`bench-shared-bus`](bench-shared-bus.md).** Phase b began on 12 December 2026 on clean synchronized main at [`48fbba008fbced658dc7fd4756d479cb877beb69`](https://github.com/janhavelka/SEN059x/actions/runs/48948881911) with passing CI. F1's corrective commit and successful run 48819425999 are recorded above. The owner, adapter, codec and scheduler recovery tests are unchanged since `9effb6c`. F2 closed Blocked. SEN0591 ordering remains unqualified.
+**Partial, output [`bench-shared-bus`](bench-shared-bus.md).** Phase b began on 12 December 2026 on clean synchronized main at [`48fbba008fbced658dc7fd4756d479cb877beb69`](https://github.com/janhavelka/SEN059x/actions/runs/48948881911) with passing CI. F1's corrective commit and successful run 48819425999 are recorded above. The owner, adapter, codec and scheduler recovery tests are unchanged since `9effb6c`. F2 closed Blocked. SEN0591 ordering remains unqualified.
 
-Zero heads verified or tested. Physical count and installation unknown. No serial session, writes or final readbacks. [M1–M4 and S1–S4](bench-shared-bus.md#physical-rows) remain untested. The report records the external ESP32-S3 application and console builds, fixture requirements and [isolated SEN0592 evidence](bench-shared-bus.md#what-the-isolated-archive-shows). No published software changed.
+On 12 December zero heads were verified or tested. Physical count and installation unknown. No serial session, writes or final readbacks. [M1–M4 and S1–S4](bench-shared-bus.md#physical-rows) remain untested. The report records the external ESP32-S3 application and console builds, fixture requirements and [isolated SEN0592 evidence](bench-shared-bus.md#what-the-isolated-archive-shows). No published software changed.
 
 Evidence in `C:/esp/build/sen059x-loop/f3-20261212-085205/` includes the source manifests, firmware, logs and [offline replay](bench-shared-bus.md#offline-replay). The bench application and console compiled and linked. The external simulation exercised four retained bindings, peer service, late frames, guard settlement, two marker shapes and CRC failure. No physical qualification follows from the simulation.
 
@@ -93,7 +102,42 @@ Four fresh reviewers checked the changes from `48fbba0`, manufacturer frames and
 
 Phase d logs are in `acceptance-d-091258/` under the run directory. With that path as `<accept>`, `python test/native/run_fault_campaign.py --build-dir <accept>/host` passed 1,758 simulated cases in 534 transcripts. All 18 smoke requests matched the expected bytes across both SKUs and three host profiles. Python 3.12.10 passed 86 tests with `python -m unittest discover -s test -v`. The [offline checks](../verification.md#offline-checks) for probe self-test, 30 bundled snapshots, version and `python scripts/check_docs.py` passed.
 
-Resume with the [fixture inventory and isolated smoke reads](bench-shared-bus.md#fixture-and-read-only-preflight). M1–M2 require at least two uniquely addressed heads on one owner. M3–M4 require four heads, individual baselines and controlled sequences. For SEN0592, S1 lacks a calibrated reference and uncertainty, S2 an authorized isolated range trial with restoration, S3 an analyser capture and sample rate, and S4 authorized power cycles. No physical recovery or restoration was verified.
+**14 December, isolated SEN0592: Partial.** The only head was the SEN0592 from 11 December, at address 1 and 115200 on COM18, at base `cb40a08`. The S2 range write was made under the owner's written permission in the session. The following passed:
+- the smoke reads and as-found snapshot;
+- single-head baselines through the console and through the external `bench2` application (95 requests, 95 terminals, and the capture checker passed);
+- S2's in-range control at level 1: the object at 417–421 mm read `Usable` with no `0xFFFD`.
+
+Range was restored to 5 and all eight final words matched the as-found snapshot. [Session record](bench-shared-bus.md#14-december-2026--isolated-sen0592)
+
+In the afternoon the owner moved the supply to 12 V through a GPIO14 MOSFET switch, and the S4 cycles and the address change ran on bench-only builds:
+- **Distance reads:** after the supply change all read 32 or 33 mm, with echoes of 184 or 189 µs. That covers 700 raw distance reads and 100 echo reads over five S4 power cycles, and the console reads at levels 1 and 5.
+- **S4:** a short reading appeared in all five cycles. It was constant over the first 60 real-time reads in three of them. The bench owner later reported an object facing the sensor during these runs.
+- **S2:** the no-target half is inconclusive. It read 32 mm and never returned `0xFFFD`.
+- **Power-up bytes:** after each switch-on `rawfw3` delivered a `0x00` byte at about 18 ms and the unsolicited ASCII string `V1.0.13_A21_R4` at about 554 ms. One more byte followed each switch-off; it arrived after the 1 s capture and the next request found it unread, by 3.06 s at the earliest check. These are driver delivery times; the evening's bench adapter saw both single bytes earlier.
+- **Address:** the head was moved from address 1 to 2 under the owner's request, verified by addressed reads. It kept address 2 through a power cycle.
+
+[Afternoon record](bench-shared-bus.md#afternoon-switched-12-v-supply-s4-s2-retry-and-address-2) Checks after the doc corrections: 35/35 CTests, Python unittest discovery, the probe self-test and `python scripts/check_docs.py` pass.
+
+In the evening the bench owner removed the object and joined a second SEN0592 at address 1. It shared the bus and the switched 12 V rail. No configuration was written.
+- **S4:** five power cycles of both heads gave 1650 valid replies. No head stayed on one word over a cycle's first 60 real-time reads or read a short distance, and none returned a status word. Head B was read from 55 s after switch-on. The face was not inspected and the supply at the heads was not measured.
+- **M1:** one example owner with two retained bindings made 1100 requests and got 1100 terminals. Every sample, setting, health counter and quarantine stayed on its own binding. The capture checker passed once its sample-generation rule matched the owner's request sequence.
+- **Whole-rail interruptions:** in two trials each head whose request failed was quarantined and recovered with one marker. In trial 1 head A answered 0.11 s after switch-off and stayed trusted through the outage. The owner discarded the power-up bytes before the next request.
+- **Still missing:** M1's inventory of termination, topology, supply and head B alone on the bus.
+
+[Evening record](bench-shared-bus.md#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions)
+
+At the bench owner's request head B then moved from address 1 to 3, by a unicast write on the two-head bus. It was verified by addressed reads, and head A's words were unchanged. Address 1 is free for a third head.
+
+The bench owner then reduced the remaining scope: what two heads show is not repeated with three or four. [Scope decision](followup/F3-shared-bus-bench.md#scope-decision-14-december-2026) Resume as follows:
+- **M2:** one data-pair unplug with two heads while the scheduler keeps polling. The plan is `logs4/m2-plan.txt`, and its opening power cycle also confirms head B's address. No supply trial.
+- **M3, with S1 and S2 optional in the same session:** heads side by side at one measured flat target, baselines, then back-to-back interleaving. Add a few tape-measured distances, and open space at range level 1.
+- **Not planned:** M4, S3 and four-head runs. F2 stays Blocked without a SEN0591.
+
+On 15 December a third SEN0592 joined at address 1, and all three answered with unique addresses after a rail power cycle. [15 December record](bench-shared-bus.md#15-december-2026--three-heads-m2-m3-and-faster-recovery)
+- **M2:** the bench owner pulled one head's leads while two peers kept polling. The peers answered every request, and no reply was misattributed. With the 14 December timing the head was out for about 15 s per pull: a timeout, two unanswered markers, then no TX until the 10 s horizon.
+- **Owner timing:** at the bench owner's request the late-reply guard became 20 ms plus reply time and one closure, and the horizon became 1 s. In the retest six outages each ended within one polling round of reconnection.
+- **M3:** heads A and B were about 2 cm apart, facing a wall at about 66 cm. Head B read 658–662 mm throughout. Head A read 651–655 mm alone and up to 662 mm in part of the sequences after head C. The scene was not static, so the shift is not attributed. A head lying face down read 29–70 mm with no status word.
+- **Still optional:** S1 with tape-measured distances, and S2 no target at level 1 with one head alone.
 
 ## Follow-ups
 
@@ -102,7 +146,7 @@ Each active follow-up has one row here. Set its status when work starts or stops
 | Follow-up | Output | Status |
 | --- | --- | --- |
 | F2 | `bench-sen0591` | Blocked |
-| F3 | `bench-shared-bus` | Blocked |
+| F3 | `bench-shared-bus` | Partial |
 
 Both depend on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
 

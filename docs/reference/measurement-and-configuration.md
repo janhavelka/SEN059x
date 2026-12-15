@@ -33,7 +33,14 @@ Neither model's manual lists a missing-echo or status word for distance or
 echo time. On one SEN0592 at range level 1, with a target at about 600 mm,
 real-time distance `0x0101` and echo time `0x010A` returned `0xFFFD` when
 no echo arrived inside the selected range level. Processed distance did
-not return it in that run (bench, 11 December 2026). For the related
+not return it in that run (bench, 11 December 2026). On 14 December, the
+same unit at level 1 read an object at 417–421 mm. All 8 processed, 24
+real-time and 24 echo words were usable, with no status word. That
+in-range control is still unpaired. That afternoon it read 32 mm with an
+echo of 184 µs at level 1, and 32–33 mm with 184–189 µs at level 5, with no
+status word. The bench owner later reported an object facing the sensor
+during those reads. So no capture yet has a confirmed empty field inside the
+level. For the related
 SEN0754, which uses the same register map, DFRobot documents `0xFFFD` as
 "no object detected" and `0xFFFE` as co-frequency interference for
 `0x0100`, `0x0101` and `0x010A`. A third-party copy of a Chinese DYP-A22
@@ -127,11 +134,23 @@ on the beam angle but give no direction or magnitude for the change.
   mapping for 9600 baud. DFRobot states that the register takes effect
   immediately, but the examples leave the baud rate used for the write
   acknowledgement unspecified. On one SEN0592 the acknowledgement arrived
-  at the old rate. The unit then ignored requests at the new rate for a
-  short time. Single probes 2, 10 and 20 ms after the ACK failed at 4800,
-  9600 and 14400 baud, and a probe at 30 ms succeeded. Rates from 19200 to
-  76800 baud answered at 15 ms, and a change to 115200 answered within
-  about 5 ms. A third-party SEN0591 driver waits 50 ms before using a new
+  at the old rate. At 115200 the driver delivered it 12.4–13.5 ms after drain. The unit then
+  ignored requests at the new rate for a short time. On 14 December 2026
+  that unit ran 64 trials. Each started from a rate verified by addressed
+  read and made one controlled change. It sent one probe 2, 10, 20, 30 or
+  50 ms after the ACK. Each trial listened 200 ms and read back at the new
+  rate before the next. The offset is measured from the UART driver's
+  delivery of the ACK on one 1 µs MCU clock. Delivery lags the ACK's last
+  stop bit by about one character at the old rate: 0.1 ms at 115200, 2.3 ms
+  at 4800. The probes started 40–45 µs after the nominal offset. Changes
+  from 115200 first answered at 50 ms at 4800 (30 ms failed 3/3), 30 ms
+  at 9600 (5/5) and 14400, 20 ms at 19200, 38400 and 57600, and 10 ms at
+  76800. A change to 115200 answered at 10 ms (4/4) and 20 ms (2/2). At
+  2 ms it answered 4/5 times from 4800, where the ACK alone lasts 16.7 ms,
+  and 0/21 from faster rates. Every other offset ran once. On 11 December
+  a 4800 probe about 35 ms after ACK delivery answered, after the tool's
+  closure wait. These figures bound one unit's readiness on a 2–50 ms grid
+  and are not a dead time. A third-party SEN0591 driver waits 50 ms before using a new
   rate. After a qualified ACK of a rate change, the example owner holds the
   wire with DE in receive for 100 ms (`BAUD_SWITCH_HOLDOFF_US`) before its
   verification read at the new rate. An address change at an unchanged
@@ -165,9 +184,34 @@ on the beam angle but give no direction or magnitude for the change.
 The [12 December 2026 archive review](../prompts/bench-shared-bus.md#what-the-isolated-archive-shows)
 found that the later level-1 series on the isolated SEN0592 spanned
 608–622 mm with a median of 615 mm. The target distance was uncalibrated.
-No new fixture was verified for F3. The controlled no-target comparison,
-reference accuracy, wire timing and power-cycle recurrence remain open.
 The offline checks are in `C:/esp/build/sen059x-loop/f3-20261212-085205/`.
+On 14 December 2026 the same unit ran alone on its ESP32-S3 board, first
+on 5 V and then on a 12 V supply switched by a GPIO. After the switch to
+12 V that afternoon every distance read gave 32 or 33 mm, with echoes of
+184 or 189 µs. That covers 700 raw distance reads and 100 echo reads over
+five power cycles, and the console reads at levels 1 and 5. Earlier that
+day it had read 417–421 mm. The bench owner later reported an object
+facing the sensor during those reads. After removing it, the bench owner
+joined a second SEN0592 to the bus and the switched rail. Five more power
+cycles then read both heads. Each head got 60 real-time and 60 processed
+reads per cycle. No head stayed on one word over a cycle's first 60
+real-time reads or read a short distance, and all 1650 replies were valid,
+with no status word. The scene, face and supply at the heads were not
+recorded.
+
+After each switch-on a `rawfw3` image delivered a `0x00` byte at about
+18 ms and the unsolicited ASCII string `V1.0.13_A21_R4` at about 554 ms.
+With two heads only one string arrived. One more byte followed each
+switch-off. `rawfw3` timed it once, at 1.57 s, and otherwise found it
+unread at the next request. The repository's board adapter, in a bench
+application, saw that byte with a UART receive error 225–250 ms after
+switch-off. It found the `0x00` buffered 2 ms after switch-on, so the wire
+times of both single bytes remain open. The unit answered an address read
+transmitted about 123–126 ms after switch-on. It was moved to address 2
+and kept it through a power cycle. The controlled no-target comparison,
+reference accuracy and wire timing remain open.
+[14 December record](../prompts/bench-shared-bus.md#14-december-2026--isolated-sen0592) ·
+[Evening, two heads](../prompts/bench-shared-bus.md#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions)
 
 The SEN0592 observations in this guide come from one marked unit on
 11 December 2026. It was connected to an ESP32-S3 board through a

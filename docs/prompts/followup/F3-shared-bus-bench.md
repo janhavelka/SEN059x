@@ -3,8 +3,9 @@
 This follow-up stage sits outside the numbered sequence and does not change it. It carries
 the physical rows that an isolated run cannot close: read-only multidrop and acoustic
 qualification with several heads on one owner, and the remaining SEN0592 measurement rows
-from the stage 28 and 30 bench plans and the stage 30A audit. It makes no configuration
-writes on the shared bus. Record its own entry in [PROGRESS](../PROGRESS.md).
+from the stage 28 and 30 bench plans and the stage 30A audit. Apart from the unicast
+address assignments the [scope decision](#scope-decision-14-december-2026) allows, it makes no
+configuration writes on the shared bus. Record its own entry in [PROGRESS](../PROGRESS.md).
 
 ## Start
 
@@ -47,6 +48,27 @@ Subzero temperature, the interference word `0xFFFE` and the timing of words in o
 stay open in the [open questions](../../open-questions.md). Record any `0xFFFE` that the
 acoustic rows produce, with its schedule.
 
+### Scope decision, 14 December 2026
+
+The bench owner asked to test what is necessary and to skip tests that others essentially
+cover. An observation made with two heads is not repeated with three or four unless a new
+mechanism appears. The fixture holds three SEN0592 heads, and no SEN0591 is available.
+
+| Row | Decision |
+| --- | --- |
+| M1 | Closed on two heads. More heads exercise the same owner code, and native tests cover four bindings. |
+| M2 | Done on 15 December with three heads. One data-pair unplug with two heads was planned. The supply trial is not planned. The whole-rail interruptions covered quarantine and marker recovery after a power loss, and the data trial covers peers continuing. Power-up bytes from one head can corrupt a peer's exchange, which the owner handles as an ordinary failure. That is recorded as an installation risk. |
+| M3 | One controlled run: heads side by side at one measured flat target, each head's baseline, then back-to-back interleaving. Run on 15 December with an uncontrolled scene; an unattributed shift remains. Four heads are not planned. |
+| M4 | Not planned. Placement is installation-specific, so applications validate their own geometry. |
+| S1 | Optional, in the same session as M3: the flat target at a few tape-measured distances with a stated uncertainty. |
+| S2 | Optional, in the same session. `0xFFFD` was seen on raw reads on 11 December, and native decoder tests cover the console's `NoTarget` mapping. |
+| S3 | Not planned without an analyser. The wire times of the power-up and switch-off bytes stay open. |
+| S4 | Closed on 14 December. |
+
+Addressing may use a unicast write on the shared bus when every head on the bus has a
+verified unique address and the target address is silent. Read the other heads' words before
+and after the write. A head at an unknown or duplicated address is still commissioned alone.
+
 **Evidence rules.** Fairness and cross-device cache or health isolation need two
 simultaneously retained bindings. Sequential address selection supports only individual
 addressed transfers or acoustic observations whose firing sequence is controlled and
@@ -61,8 +83,9 @@ the board adapter and reports timestamped per-binding results. Provide it before
 Either keep it outside the published library with the run evidence and record its source
 hash, or add it as an example with tests under Work item 6.
 
-**Addressing.** Give each head a unique address before the run, one isolated head at a time,
-under a separate authorization. For each head, read the as-found words by address, preview
+**Addressing.** Give each head a unique address before the run, one isolated head at a time
+or as the [scope decision](#scope-decision-14-december-2026) allows, under a separate
+authorization. For each head, read the as-found words by address, preview
 the change, confirm it once and verify it by addressed read. Record the as-found and
 assigned addresses. The range write for S2 is a separate authorized step on an isolated
 SEN0592 with verified restoration. These are the only configuration writes.
@@ -145,7 +168,8 @@ termination and measurement limits, the
   intervals. Four heads support them, or they are untested with the head count.
 - S1–S4 are each pass, fail or untested with a reason. S1 states the reference uncertainty
   and S3 the analyser sample rate.
-- No configuration write occurred on the shared bus. At the end, addressed reads of each
+- No configuration write occurred on the shared bus other than unicast address assignments
+  under the scope decision. At the end, addressed reads of each
   head's address and baud match its recorded state, and the S2 range word matches its
   as-found value.
 - A missing row makes the entry Partial or Blocked with the setup needed. Any software

@@ -109,13 +109,14 @@ addressed read. It reports any qualified FC06 echo as a diagnostic only.
 Switch polarity and threshold describe switch mode, and `uart-unit` applies to
 automatic or controlled UART output. Modbus measurement units stay fixed.
 
-Physical evidence so far comes from one isolated SEN0592 on
-11 December 2026. Results from a single unit do not establish the
-behaviour of other units, firmware or the SEN0591.
+Physical evidence so far comes from one SEN0592, alone on its bus on
+11 and 14 December 2026. On the evening of 14 December a second SEN0592
+shared its bus, and on 15 December a third. Results from three units do not
+establish the behaviour of other units, firmware or the SEN0591.
 
 | Model | Observed on the bench | Still open |
 | --- | --- | --- |
-| SEN0592 | All four measurements and all eight settings read. All eight settings written, verified by addressed readback and restored. A baud write was acknowledged at the old rate, and the unit answered at the new rate after 20–30 ms at 4800–14400 baud and within 15 ms at higher rates. All eight changed settings survived a power cycle. Real-time distance and echo time returned `0xFFFD` when no echo arrived, which the library reports as `NoTarget`. Measurement blocks returned ordered words. Configuration blocks did not, so the library refuses them for SEN0592. No Modbus exception frame was sent. Vendor threshold and address sends to `0xFF` took effect and were acknowledged from the unit's previous unicast address. | Measured reference distance, subzero temperature, wire-level direction timing, physical switch and UART outputs, the sampling time of block words, a repeat of the no-target capture through the console, multidrop and acoustic interaction |
+| SEN0592 | All four measurements and all eight settings read. All eight settings written, verified by addressed readback and restored. A baud write was acknowledged at the old rate. After changes from 115200, of single probes at 2, 10, 20, 30 and 50 ms after the acknowledgement, the first to answer was at 50 ms (4800 baud), 30 ms (9600–14400), 20 ms (19200–57600) or 10 ms (76800). All eight changed settings survived a power cycle. Real-time distance and echo time returned `0xFFFD` when no echo arrived, which the library reports as `NoTarget`. Measurement blocks returned ordered words. Configuration blocks did not, so the library refuses them for SEN0592. No Modbus exception frame was sent. Vendor threshold and address sends to `0xFF` took effect and were acknowledged from the unit's previous unicast address. After each switch-on the receiver got a `0x00` byte, and about 554 ms after switch-on the unsolicited ASCII string `V1.0.13_A21_R4`. Up to three heads on one bus, scheduled through one owner, kept every reply on its own binding. They recovered from supply interruptions, and one head recovered from a pulled data pair while its peers kept answering. A head lying face down read 29–70 mm, not `NoTarget`. | Measured reference distance, subzero temperature, wire-level direction timing, physical switch and UART outputs, the sampling time of block words, a repeat of the no-target capture through the console, acoustic interaction in a controlled scene |
 | SEN0591 | Not yet tested on a bench | Every observation above, including the ACK rate, block reads, status words, exception behaviour and persistence |
 
 [Register map and source tables](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/measurement-and-configuration.md) ·
