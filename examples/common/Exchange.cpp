@@ -314,6 +314,7 @@ std::uint64_t Exchange::service() {
       finish(result_.uartStatus, now);
     } else if (drained) {
       result_.txDrained = true;
+      result_.txDrainedUs = now;
       port_.setTransmit(false);
       now = port_.nowUs();
       if (result_.txAccepted != tx_.size()) {

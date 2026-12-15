@@ -222,12 +222,13 @@ void checkGuardSettlesVendor(DeviceModel model) {
   t.drain(22700);
   t.poll(23000);
   CHECK(t.collect(ticket).exchange.status.code == Err::TIMEOUT && !t.owner.settled());
-  // The 20 ms owner gap, one 8-byte reply and one closure after the deadline.
-  CHECK(t.owner.guardUntilUs() == 23000u + example::RETIRED_GUARD_US + 695u + 1750u);
+  // The deadline came before the 50 ms FC06 allowance after the drain ended, so the guard
+  // keeps the rest of it, then one 8-byte reply and one closure.
+  CHECK(t.owner.guardUntilUs() == 22700u + 50000u + 695u + 1750u);
   t.port.deliver({1, 6, 2, 6, 2, 0xEE, 0xE9, 0x5F});  // Discarded inside the guard.
   t.poll(50000);
   CHECK(!t.owner.settled() && t.owner.counters().discardedBytes == 8);
-  t.poll(75445);
+  t.poll(75145);
   // The isolated unit's own unicast endpoint stays quarantined for its possible late echo.
   CHECK(t.owner.settled() && t.owner.quarantined({1, 115200}));
   CHECK(t.port.writes.size() == 2 && t.owner.endpointTrusted(0) &&

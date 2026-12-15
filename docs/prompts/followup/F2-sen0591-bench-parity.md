@@ -184,10 +184,12 @@ Supporting sources: the [Modbus notes](../../reference/protocol/Modbus_RTU_notes
    persistence and sampled timings. Change a decoder or an admitted span only on controlled,
    repeatable evidence for that SKU and register. Otherwise keep the raw word and the
    existing behaviour. Owner policy constants such as `BAUD_SWITCH_HOLDOFF_US`,
-   `LATE_REPLY_HORIZON_US` and the guard allowances in
-   [Scheduler.h](../../../examples/common/Scheduler.h) apply to both SKUs. Never lower them
-   on one unit's evidence. Raise one only after reproducing the failure through the public
-   path, and keep the SEN0592 behaviour and the conservative bounds. An observation that
+   `LATE_REPLY_HORIZON_US`, `RETIRED_GUARD_US` and the device allowances in
+   [Scheduler.h](../../../examples/common/Scheduler.h) and
+   [Scheduler.cpp](../../../examples/common/Scheduler.cpp) apply to both SKUs. The guard
+   covers the documented device maximum after the TX drain, then 20 ms. Never shorten that
+   coverage on one unit's evidence. Raise a bound only after reproducing the failure through
+   the public path, and keep the SEN0592 behaviour and the conservative bounds. An observation that
    invalidates the ordering assumption in item 6 goes to design review, not to a delay
    change. Any change needs native positive and failure cases on both SKUs, the affected
    human, machine and Python checks, the probe self-test, snapshot verification, the

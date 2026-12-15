@@ -22,16 +22,18 @@ struct OwnerCounters {
   std::uint64_t markerFailures = 0;  // Markers that ended without their distinct reply.
 };
 
-// Owner policy after a transmitted request ends without an attributable reply. Its response
-// deadline already covers the documented device maximum, and a Modbus RTU master aborts the
-// transaction when that response time-out expires (Serial Line V1.02, section 2.4.1). The
-// wire stays reserved only for FieldCore-node's 20 ms inter-request gap plus the retired
-// reply's serialization and one RTU closure, so a slightly overrunning reply is not cut.
+// Owner policy after a transmitted request ends without an attributable reply. A Modbus RTU
+// master aborts the transaction when its response time-out, sized for the slowest slave,
+// expires (Serial Line V1.02, section 2.4.1). A timeout here has already waited out the
+// documented device maximum after the drain, so the wire stays reserved only for
+// FieldCore-node's 20 ms inter-request gap plus the retired reply's serialization and one RTU
+// closure. An exchange that ended earlier also keeps the rest of the device maximum.
 inline constexpr std::uint32_t RETIRED_GUARD_US = 20000;
 
 // Owner policy: a reply later than this after its request's wire settled is treated as
 // impossible. It bounds how long an endpoint stays quarantined after its last failure.
-// One second exceeds the longest documented device maximum (750 ms, processed distance).
+// The guard already covers the documented device maximum, so this is margin for a device
+// that answers later than documented.
 inline constexpr std::uint64_t LATE_REPLY_HORIZON_US = 1000000;
 
 // An endpoint whose last transmitted request ended without an attributable reply. Bit
@@ -213,9 +215,11 @@ class Scheduler {
   // On a retired exchange, poll physical drain once or consume one bounded UART batch.
   // During the late-reply guard, a complete, independently sourced and framed reply under the
   // sole old FC03 or FC06 context settles a fully transmitted request without publishing, and
-  // other bytes are discarded. The guard ends at the retirement time (terminal or drain) plus
-  // the documented device maximum for the retired register, its reply serialization and one
-  // RTU closure. After it, the wire settles on one closure of silence with an empty FIFO and
+  // other bytes are discarded. The guard ends RETIRED_GUARD_US after the terminal, or at the
+  // end of the documented device maximum after the drain if that is later (cancel, reset or a
+  // short deadline), plus the reply serialization and one RTU closure. A drain observed only
+  // after the terminal restarts the full device maximum from it. After the guard, the wire
+  // settles on one closure of silence with an empty FIFO and
   // the retired endpoint stays quarantined until an attribution marker is answered.
   // service() performs the same step. Returns true once settled.
   bool recover();

@@ -90,7 +90,8 @@ Use the run's `core/` as `PLATFORMIO_CORE_DIR` and separate
   After slot 0 times out and settles with `quarantine=1`, use only `peers`
   until reconnection. After restoring power, keep polling peers for at least
   1 s before addressing slot 0. Resume with `round` while the quarantine is
-  live (less than 10 s from settlement on the owner clock). Check the marker
+  live (less than `LATE_REPLY_HORIZON_US` after the last failure on the owner
+  clock, 1 s since 15 December and 10 s before). Check the marker
   TX and reply before crediting recovery. Two more silent full rounds can
   exhaust both remaining marker lengths. If quarantine expires or no marker
   was sent, record the gap and leave marker recovery unverified.
@@ -322,7 +323,7 @@ recovery timing below. Logs are in `logs5/`. Slots: 0 = head C (1), 1 = head A (
 | Second window | `round 1200` was rejected before any request: `bench3` caps one command at 1000 rounds. |
 | M2, 14 December timing, 11:41–11:51 | 3600 requests. Heads A and C: all `OK`. The bench owner pulled head B's A wire briefly, then B, then both. Two outages followed, 11:43:26–11:43:41 and 11:43:43–11:43:58. Each began with a `TIMEOUT`. A 9-byte and an 11-byte marker went unanswered within about 2.1 s, and then requests to head B ended `LINK_LOST` "Endpoint attribution unresolved" with no TX until the 10 s horizon expired. The first request after it succeeded. The brief A-wire pull left no failure, so whether one open wire breaks the link is not established. No byte was discarded and no reply was misattributed. |
 | M3 | Heads A and B side by side about 2 cm apart, facing a wall the bench owner placed at about 66 cm (no tape reference). Head C lay face down on the table. 1530 requests, all `OK`. Details below. |
-| Owner timing | The bench owner judged about 14 s of recovery too slow and asked for standard timing in the style of FieldCore-node. The late-reply guard became `RETIRED_GUARD_US` (20 ms) plus the reply time and one closure, instead of the whole device maximum again. `LATE_REPLY_HORIZON_US` became 1 s instead of 10 s. [Modbus notes](../reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus) |
+| Owner timing | The bench owner judged about 14 s of recovery too slow and asked for standard timing in the style of FieldCore-node. The late-reply guard became `RETIRED_GUARD_US` (20 ms) plus the reply time and one closure, instead of the whole device maximum again. `LATE_REPLY_HORIZON_US` became 1 s instead of 10 s. A later review added that a request ending before the device maximum has passed after its TX drain (cancel, reset, short deadline) keeps the guard until it has. A timeout that has waited out the device maximum is unchanged by that. [Modbus notes](../reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus) |
 | M2, shortened timing, 12:52–13:01 | 3018 requests including setup. The bench owner unplugged head C's leads in two passes of A, B, then both. In the first pass the B step pulled both. Six outages lasted 6.2, 11.2, 8.8, 4.4, 6.2 and 7.8 s from first failure to first success. During them every request to head C was transmitted: 18 timeouts and 51 unanswered markers. Six markers succeeded, one per recovery, so head C returned within one polling round of reconnection. Heads A and B were `OK` in 1006 of 1006 requests each. Outside the outages a peer's median read interval was 355 ms (90th percentile 1.3 s). During them it was 407 ms, at most 1.4 s. Apart from boot, no byte was discarded. |
 | Checks | `check_capture.py` passed both board sessions: 6804 requests with 6804 terminals, then 3018 with 3018. |
 | Final state | `consolepwr` with the shortened timing, heads powered, console smoke 4/4 at addresses 1, 2 and 3. |

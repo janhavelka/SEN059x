@@ -213,7 +213,8 @@ void wakeDrivenSettlement() {
     wake = f.poll(std::max(wake, f.port.time));
   }
   CHECK(f.port.writes.size() == 2 && f.port.writes.back() == PEER_REQUEST);
-  CHECK(f.port.time >= 160000 + 22358 && f.port.time < 160000 + 22358 + 2000);
+  constexpr std::uint64_t GUARD = RETIRED_GUARD_US + 608 + 1750;
+  CHECK(f.port.time >= 160000 + GUARD && f.port.time < 160000 + GUARD + 2000);
   f.take(distance, 100, 1, Err::TIMEOUT);
   f.drain(f.port.time + 695);
   f.reply(f.port.time + 10000, PEER_REPLY);
@@ -274,12 +275,14 @@ void quarantineCapacity() {
     const auto address = static_cast<std::uint8_t>(10 + i);
     CHECK(t.owner.bind(0, DeviceModel::SEN0591, address, 115200));
     const auto start = t.port.time;
-    // Short deadlines retire all 17 requests within one horizon of the first settlement.
-    const auto ticket = t.submit(0, TEMPERATURE, 130 + i, 1, start + 30000);
+    // Address reads (50 ms owner allowance) with 1 ms deadlines retire every 53 ms, so all
+    // 17 requests fail within one horizon of the first settlement.
+    std::uint64_t ticket = 0;
+    CHECK(t.owner.submitRawRead(0, 0x0200, 1, 130 + i, 1, start + 1000, ticket));
     t.poll(start);
     CHECK(t.port.writes.size() == i + 1 && t.port.writes.back()[0] == address);
     t.drain(start + 695);
-    t.poll(start + 30000);
+    t.poll(start + 1000);
     ScheduledResult result;
     CHECK(t.owner.take(ticket, result) && result.status.code == Err::TIMEOUT);
     t.poll(*t.owner.guardUntilUs());
@@ -339,9 +342,10 @@ void cancelDuringDrainAndRebind() {
   f.port.time = 695;
   f.port.drained = true;
   CHECK(!f.owner.recover() && !f.port.transmitting);
-  // The guard starts at the drain: 20 ms owner gap, 7-byte reply and one closure.
-  CHECK(f.owner.guardUntilUs() == 695u + RETIRED_GUARD_US + 608u + 1750u);
-  f.poll(20000);
+  // A drain seen after the cancel starts the whole device window then: the 140 ms SEN0591
+  // maximum, the 7-byte reply and one closure.
+  CHECK(f.owner.guardUntilUs() == 695u + 140000u + 608u + 1750u);
+  f.poll(143000);
   CHECK(f.port.writes.size() == 1 && !f.owner.settled());
   f.port.deliver(LATE_DISTANCE);
   CHECK(f.owner.recover() && f.owner.quarantine()[0] == std::nullopt);
@@ -368,6 +372,32 @@ void cancelDuringDrainAndRebind() {
   CHECK(f.sample(0, TEMPERATURE).raw.measurement.completedMs == 230);
   CHECK(f.owner.stats().successCount == 2 && f.owner.stats().failCount == 1);
   CHECK(f.owner.stats().timeouts == 0 && f.owner.physicalAttempts() == 3);
+}
+
+// A cancel soon after the drain must not shorten the device window: a SEN0591 processed
+// read may answer up to 750 ms later, and that reply must not count as a lost link.
+void cancelKeepsDeviceWindow() {
+  Fixture f;
+  const auto processed = f.submit(0, MeasurementKind::ProcessedDistance, 43, 0, 1000000);
+  f.send(0, {1, 3, 1, 0, 0, 1, 0x85, 0xF6});
+  f.drain(695);
+  f.poll(5000);
+  CHECK(f.owner.cancel(processed));
+  f.take(processed, 43, 0, Err::ABORTED);
+  CHECK(f.owner.guardUntilUs() == 695u + 750000u + 608u + 1750u);
+  const auto next = f.submit(0, TEMPERATURE, 44, 0, 2000000);
+  f.poll(299000);
+  CHECK(f.port.writes.size() == 1 && !f.owner.settled());
+  f.port.time = 300000;
+  f.port.deliver(LATE_DISTANCE);
+  CHECK(f.owner.recover() && !f.owner.quarantined({1, 115200}));
+  CHECK(f.owner.counters().markers == 0 && f.owner.counters().markerFailures == 0);
+  CHECK(f.sample(0, MeasurementKind::ProcessedDistance).raw.freshness == Freshness::NeverSampled);
+  f.send(301000, TEMP_REQUEST);
+  f.drain(301695);
+  f.reply(320000, TEMP_25_C);
+  f.take(next, 44, 0, Err::OK);
+  CHECK(f.owner.health(0).totalFailures == 0 && f.owner.stats().timeouts == 0);
 }
 
 void separateFramesCannotPublish() {
@@ -518,6 +548,7 @@ int main() {
   markerBoundedByDeadline();
   isolationAfterSettlement();
   cancelDuringDrainAndRebind();
+  cancelKeepsDeviceWindow();
   separateFramesCannotPublish();
   retainedObservationAfterRebind();
   shortWriteRequiresIsolation();

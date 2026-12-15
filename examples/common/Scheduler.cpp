@@ -836,12 +836,17 @@ void Scheduler::retire(const ExchangeResult& wire, bool marker, std::optional<En
   std::uint32_t interCharacterUs = 0, closureUs = 0;
   rtuTiming(wire.request.baud, interCharacterUs, closureUs);
   const auto reply = responder ? 8u : replyLength(context);
-  guardSpanUs_ =
-      std::uint64_t{RETIRED_GUARD_US} + serializationUs(reply, wire.request.baud) + closureUs;
+  const std::uint64_t allowance = marker ? markerAllowanceUs(context) : deviceAllowanceUs(context);
+  const std::uint64_t tail = serializationUs(reply, wire.request.baud) + closureUs;
+  // A drain observed later starts the device window then: it may still answer in full.
+  guardSpanUs_ = std::max<std::uint64_t>(allowance, RETIRED_GUARD_US) + tail;
   guardUntil_.reset();
   if (!needsDrain_) {
-    // The terminal follows DE release, so it is the epoch of the possible late reply.
-    guardUntil_ = saturatingAdd(wire.completedUs, guardSpanUs_);
+    // A timeout already waited out the device allowance after the drain, so only the gap
+    // remains. An earlier end (cancel, reset, short deadline) also covers the rest of it.
+    const auto deviceEnd = saturatingAdd(wire.txDrainedUs, allowance);
+    const auto gapEnd = saturatingAdd(wire.completedUs, RETIRED_GUARD_US);
+    guardUntil_ = saturatingAdd(std::max(deviceEnd, gapEnd), tail);
   }
   retiredEndpoint_ = responder.value_or(Endpoint{context.address, wire.request.baud});
   retiredReplyLength_ = lengthBit(reply);

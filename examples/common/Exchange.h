@@ -70,6 +70,7 @@ struct ExchangeResult {
   Status status{Err::NO_DATA, 0, "Exchange pending"};
   std::size_t txAccepted = 0;
   bool txDrained = false;
+  std::uint64_t txDrainedUs = 0;     // Foreground time the drain was observed, when txDrained.
   std::size_t rxAccessible = 0;      // Bytes available in the caller's RX buffer for this frame.
   std::size_t rxTotal = 0;           // Observed bytes for this frame, saturates on overflow.
   std::uint64_t lastDeliveryUs = 0;  // Foreground clock, meaningful when rxTotal > 0.

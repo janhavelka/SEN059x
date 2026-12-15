@@ -135,7 +135,7 @@ The bench owner then reduced the remaining scope: what two heads show is not rep
 
 On 15 December a third SEN0592 joined at address 1, and all three answered with unique addresses after a rail power cycle. [15 December record](bench-shared-bus.md#15-december-2026--three-heads-m2-m3-and-faster-recovery)
 - **M2:** the bench owner pulled one head's leads while two peers kept polling. The peers answered every request, and no reply was misattributed. With the 14 December timing the head was out for about 15 s per pull: a timeout, two unanswered markers, then no TX until the 10 s horizon.
-- **Owner timing:** at the bench owner's request the late-reply guard became 20 ms plus reply time and one closure, and the horizon became 1 s. In the retest six outages each ended within one polling round of reconnection.
+- **Owner timing:** at the bench owner's request the late-reply guard after a timeout became 20 ms plus reply time and one closure, and the horizon became 1 s. A request that ends before the documented device maximum has passed keeps the guard until it has. In the retest six outages each ended within one polling round of reconnection.
 - **M3:** heads A and B were about 2 cm apart, facing a wall at about 66 cm. Head B read 658–662 mm throughout. Head A read 651–655 mm alone and up to 662 mm in part of the sequences after head C. The scene was not static, so the shift is not attributed. A head lying face down read 29–70 mm with no status word.
 - **Still optional:** S1 with tape-measured distances, and S2 no target at level 1 with one head alone.
 

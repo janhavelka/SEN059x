@@ -67,11 +67,14 @@ both endpoints are candidates until a setting read establishes the link.
 
 A request that ends without an attributable reply retires the wire. A
 timeout result shows the cleanup `BUS_BUSY` "Wire settlement required". The
-owner then keeps the wire reserved for a late-reply guard. The guard lasts
-from the terminal or TX drain for 20 ms, the reply time and one RTU frame
-gap. The request's deadline already covered the documented device maximum:
-750 ms for processed distance, 140 ms for each other measurement word and
-50 ms per configuration word or write, or one ranging cycle for a marker.
+owner then keeps the wire reserved for a late-reply guard. The guard ends
+20 ms after the terminal, plus the reply time and one RTU frame gap. A
+request that timed out has already waited out the documented device maximum
+after its TX drain: 750 ms for processed distance, 140 ms for each other
+measurement word and 50 ms per configuration word or write, or one ranging
+cycle for a marker. A request that ended earlier (cancel, disable, reset or
+a short deadline) keeps the guard until the rest of that maximum has passed,
+plus the reply time and one frame gap.
 A complete attributable late reply inside the guard settles
 the wire at once. Other bytes are discarded. After the guard the wire
 settles on one frame gap of silence. The owner does this in its normal
