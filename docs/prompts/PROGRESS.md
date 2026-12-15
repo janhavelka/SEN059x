@@ -84,7 +84,7 @@ These SEN0592 results replace the stage 29 timing estimate in the [configuration
 
 ### F3 — Shared bus and remaining SEN0592 rows
 
-**Partial, output [`bench-shared-bus`](bench-shared-bus.md).** Phase b began on 12 December 2026 on clean synchronized main at [`48fbba008fbced658dc7fd4756d479cb877beb69`](https://github.com/janhavelka/SEN059x/actions/runs/48948881911) with passing CI. F1's corrective commit and successful run 48819425999 are recorded above. The owner, adapter, codec and scheduler recovery tests are unchanged since `9effb6c`. F2 closed Blocked. SEN0591 ordering remains unqualified.
+**Complete under the [scope decision](bench-shared-bus.md#scope-decision-14-december-2026), output [`bench-shared-bus`](bench-shared-bus.md).** Closed on 15 December 2026 with three SEN0592 heads; S1, S2's no-target capture, S3, M4 and any SEN0591 head stay open (see open items). [Archived F3 prompt](https://github.com/janhavelka/SEN059x/blob/3955201ff6a51e2bba9b78520546e1e291072500/docs/prompts/followup/F3-shared-bus-bench.md) Phase b began on 12 December 2026 on clean synchronized main at [`48fbba008fbced658dc7fd4756d479cb877beb69`](https://github.com/janhavelka/SEN059x/actions/runs/48948881911) with passing CI. F1's corrective commit and successful run 48819425999 are recorded above. The owner, adapter, codec and scheduler recovery tests are unchanged since `9effb6c`. F2 closed Blocked. SEN0591 ordering remains unqualified.
 
 On 12 December zero heads were verified or tested. Physical count and installation unknown. No serial session, writes or final readbacks. [M1–M4 and S1–S4](bench-shared-bus.md#physical-rows) remain untested. The report records the external ESP32-S3 application and console builds, fixture requirements and [isolated SEN0592 evidence](bench-shared-bus.md#what-the-isolated-archive-shows). No published software changed.
 
@@ -128,7 +128,7 @@ In the evening the bench owner removed the object and joined a second SEN0592 at
 
 At the bench owner's request head B then moved from address 1 to 3, by a unicast write on the two-head bus. It was verified by addressed reads, and head A's words were unchanged. Address 1 is free for a third head.
 
-The bench owner then reduced the remaining scope: what two heads show is not repeated with three or four. [Scope decision](followup/F3-shared-bus-bench.md#scope-decision-14-december-2026) Resume as follows:
+The bench owner then reduced the remaining scope: what two heads show is not repeated with three or four. [Scope decision](bench-shared-bus.md#scope-decision-14-december-2026) Resume as follows:
 - **M2:** one data-pair unplug with two heads while the scheduler keeps polling. The plan is `logs4/m2-plan.txt`, and its opening power cycle also confirms head B's address. No supply trial.
 - **M3, with S1 and S2 optional in the same session:** heads side by side at one measured flat target, baselines, then back-to-back interleaving. Add a few tape-measured distances, and open space at range level 1.
 - **Not planned:** M4, S3 and four-head runs. F2 stays Blocked without a SEN0591.
@@ -141,14 +141,14 @@ On 15 December a third SEN0592 joined at address 1, and all three answered with 
 
 ## Follow-ups
 
-Each active follow-up has one row here. Set its status when work starts or stops, and add its evidence entry under the physical evidence above. [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md) · [F3 — Shared bus and remaining SEN0592 rows](followup/F3-shared-bus-bench.md)
+Each active follow-up has one row here. Set its status when work starts or stops, and add its evidence entry under the physical evidence above. [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md)
 
 | Follow-up | Output | Status |
 | --- | --- | --- |
 | F2 | `bench-sen0591` | Blocked |
-| F3 | `bench-shared-bus` | Partial |
+| F3 | `bench-shared-bus` | Complete |
 
-Both depend on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
+F2 depends on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
 
 ## Open items
 
@@ -156,5 +156,6 @@ These stay open until a source or a physical observation establishes them. [Open
 
 - **Subzero temperature encoding** on both SKUs. The decoder keeps ambiguous high words raw.
 - **Word timing within one block read.** Whether the words of one contiguous FC03 come from one acquisition is unverified on both SKUs.
-- **`0xFFFE` semantics.** The interference word has not been observed. F3 records any occurrence during its acoustic rows.
+- **`0xFFFE` semantics.** The interference word has not been observed, including in the three-head acoustic run.
+- **SEN0592 rows left open by F3.** A tape-referenced distance check (S1), a no-target capture through the console with one head alone (S2), wire times of the power-up bytes (S3), placement (M4), a controlled acoustic scene, and the fixture's termination, topology and supply at each head.
 - **Product integration.** Neither pinned FieldCore product profile links SEN059x.

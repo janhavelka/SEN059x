@@ -221,4 +221,4 @@ summarizes the results and what remains open. The archived remediation
 prompt lists each observation and the behaviour it changed. Raw logs, the
 campaign script and the raw-frame tool are archived outside the library in
 `C:/esp/build/sen059x-loop/hil-20261211/`. The SEN0591 needs its own run.
-[Bench results](../prompts/PROGRESS.md) · [Archived SEN0592 observations](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/followup/F1-sen0592-bench-remediation.md#inputs) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Remaining SEN0592 rows](../prompts/followup/F3-shared-bus-bench.md)
+[Bench results](../prompts/PROGRESS.md) · [Archived SEN0592 observations](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/followup/F1-sen0592-bench-remediation.md#inputs) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Remaining SEN0592 rows](../prompts/bench-shared-bus.md#physical-rows)

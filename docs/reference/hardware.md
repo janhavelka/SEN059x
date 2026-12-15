@@ -37,17 +37,17 @@ DFRobot's product photos show four individually terminated leads on the SEN0591 
 
 On a non-isolated multidrop bus, provide a common reference, terminate the two physical ends of the trunk, and apply bias at one location if the network needs it. The sensor manuals leave internal termination and bias unspecified. Both Arduino examples use a DFR0259 shield and set the serial monitor to 115200 baud. [Modbus Serial Line V1.02, §§3.3.2 and 3.4](originals/modbus/Modbus_over_serial_line_V1_02.pdf#page=22) · [Shield switches and sample behavior](protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
-The [F3 preflight record](../prompts/bench-shared-bus.md) of 12 December
-2026 covers an offline ESP32-S3 build and simulated traffic. No heads or
-shared wiring could be verified. The installation, recovery and acoustic
-tests remain open. Local build and simulation evidence is in
-`C:/esp/build/sen059x-loop/f3-20261212-085205/`.
+The [shared-bus bench record](../prompts/bench-shared-bus.md) covers up
+to three SEN0592 heads on one bus and one switched 12 V supply (14 and 15
+December 2026): attribution, recovery after supply and data interruptions,
+and one acoustic run. Termination, topology and the supply at each head
+were not recorded.
 
 ## First SEN0592 bench session
 
 1. Check the physical SKU marking and connect one sensor to one RS485 controller. A regulated 5 V bench supply is within both SKU ratings. Measure it across red and black at the sensor, connect white to A and yellow to B, and provide a common reference for a non-isolated link. Keep sensor supply voltage off the controller's UART pins. Wait at least one second after powering the sensor. [SEN0592 ratings and harness](https://wiki.dfrobot.com/sen0592/) · [ESP32-S3 wiring](../../examples/espidf_basic/README.md)
 2. Start a new sensor at address 1, 115200 baud, 8N1. Use the actual address and baud if it has been commissioned. Send one `0x03` read of register `0x0101`, which starts a measurement and returns a word in millimetres. At address 1 the request is `01 03 01 01 00 01 D4 36`. The published 751 mm reply is a reference example. Compare live readings with a measured target within the 30–5000 mm rating. [SEN0592 Modbus reference](https://wiki.dfrobot.com/sen0592/docs/19640)
-3. Use either the board console or the direct probe below for a given run. Record the SKU marking, fixture, measured supply, adapter, termination and echo behavior, serial settings, target geometry and reference distance, build identity and capture resolution. Wait for each result before starting the next read. [Bench results](../prompts/PROGRESS.md) · [Remaining SEN0592 rows](../prompts/followup/F3-shared-bus-bench.md)
+3. Use either the board console or the direct probe below for a given run. Record the SKU marking, fixture, measured supply, adapter, termination and echo behavior, serial settings, target geometry and reference distance, build identity and capture resolution. Wait for each result before starting the next read. [Bench results](../prompts/PROGRESS.md) · [Remaining SEN0592 rows](../prompts/bench-shared-bus.md#physical-rows)
 
 For an auto-direction USB–RS485 adapter, disconnect any board controller and
 substitute the adapter's port for `COM16`. The trace shows the request bytes
@@ -73,7 +73,7 @@ a bench unit returned only the first requested word. [Factory settings and units
 Use the checked-in SEN0592 console replay to rehearse the first read without a
 serial port. It returns 751 mm from the scripted dispatcher response. One
 SEN0592 has completed readback and isolated commissioning on the bench. The
-SEN0591 run and multidrop observations remain physical work. [Offline replay](../../README.md#first-sensor-read) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Multidrop campaign](../prompts/followup/F3-shared-bus-bench.md)
+SEN0591 run and multidrop observations remain physical work. [Offline replay](../../README.md#first-sensor-read) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Multidrop campaign](../prompts/bench-shared-bus.md#physical-rows)
 
 ## Mechanical dimensions and panel openings
 

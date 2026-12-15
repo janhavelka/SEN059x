@@ -14,7 +14,7 @@ unplugged head returned within one polling round of reconnection instead
 of after about 14 s. One M3 run showed no clear interaction between two
 adjacent heads. S2's no-target half, M4, S1 and S3 remain untested. No
 analyser, calibrated reference or separate supply was used.
-[Procedure and acceptance](followup/F3-shared-bus-bench.md) ·
+[Archived procedure and acceptance](https://github.com/janhavelka/SEN059x/blob/3955201ff6a51e2bba9b78520546e1e291072500/docs/prompts/followup/F3-shared-bus-bench.md) ·
 [Ledger](PROGRESS.md#physical-evidence) ·
 [14 December session](#14-december-2026--isolated-sen0592) ·
 [Evening, two heads](#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions) ·
@@ -293,7 +293,7 @@ Its self-test passes the legacy and `bench2` traces and rejects all 14 mutations
 
 **Head B moved to address 3.** Later that evening the bench owner asked for address 1 to be
 freed for a third head, without disconnecting head A. Under the new
-[scope decision](followup/F3-shared-bus-bench.md#scope-decision-14-december-2026) this was a unicast write on the two-head bus:
+[scope decision](#scope-decision-14-december-2026) this was a unicast write on the two-head bus:
 - Head A read address 2 and baud 9 first. Address 3 was silent.
 - Head B's as-found address 1, baud 9 and range 5 were read, and the change was previewed.
 - The change was confirmed once with `maintenance on isolated`. That is the console's only
@@ -342,12 +342,37 @@ M3 readings:
 - **Reference.** Both wall readings lie within about 1 cm of the bench owner's estimate.
   Without a tape reference this is not an S1 result.
 
+## Scope decision, 14 December 2026
+
+The bench owner asked to test what is necessary and to skip tests that others essentially
+cover. An observation made with two heads is not repeated with three or four unless a new
+mechanism appears. The fixture holds three SEN0592 heads, and no SEN0591 is available. F3
+closed on 15 December 2026 under this decision.
+[Archived F3 prompt](https://github.com/janhavelka/SEN059x/blob/3955201ff6a51e2bba9b78520546e1e291072500/docs/prompts/followup/F3-shared-bus-bench.md)
+
+| Row | Decision | Outcome |
+| --- | --- | --- |
+| M1 | Closed on two heads. More heads exercise the same owner code, and native tests cover four bindings. | Two heads on 14 December, three on 15 December. |
+| M2 | One data-pair unplug. No supply trial: the whole-rail interruptions covered recovery after a power loss. | Done on 15 December with three heads, before and after the recovery timing change. |
+| M3 | One controlled run: heads side by side at one measured flat target, each head's baseline, then back-to-back interleaving. No four-head run. | One run on 15 December. The scene was not static, and a small shift on one head stays unattributed. |
+| M4 | Not planned. Placement is installation-specific, so applications validate their own geometry. | Not run. |
+| S1 | Optional: a flat target at tape-measured distances with a stated uncertainty. | Not run. Two heads read within about 1 cm of an estimated 66 cm. |
+| S2 | Optional. `0xFFFD` was seen on raw reads on 11 December, and native decoder tests cover the console's `NoTarget` mapping. | Not run through the console. A face-down head read 29–70 mm. |
+| S3 | Not planned without an analyser. | The wire times of the power-up and switch-off bytes stay open. |
+| S4 | Closed on 14 December. | No recurrence with the object removed. |
+
+Power-up bytes from a head can corrupt a peer's exchange, which the owner handles as an
+ordinary failure. That is recorded as an installation risk. Addressing may use a unicast
+write on the shared bus when every head on the bus has a verified unique address and the
+target address is silent. A head at an unknown or duplicated address is still commissioned
+alone.
+
 ## Physical rows
 
 M1, M2 and S4 have multi-head SEN0592 results, and M3 has one run with an uncontrolled scene.
 S2 is partial. M4, S1 and S3 are **Blocked and untested**. The multidrop rows have no SEN0591
 observation. S1–S4 concern SEN0592 only. The
-[scope decision](followup/F3-shared-bus-bench.md#scope-decision-14-december-2026) leaves S1 and
+[scope decision](#scope-decision-14-december-2026) leaves S1 and
 S2 optional and plans no M4, S3 or four-head runs.
 
 | Row | Missing evidence and conditions for a result |

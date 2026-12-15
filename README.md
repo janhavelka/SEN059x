@@ -122,7 +122,7 @@ establish the behaviour of other units, firmware or the SEN0591.
 [Register map and source tables](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/measurement-and-configuration.md) ·
 [Bench results and status](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/PROGRESS.md) ·
 [SEN0591 bench plan](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/followup/F2-sen0591-bench-parity.md) ·
-[Shared-bus and remaining SEN0592 rows](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/followup/F3-shared-bus-bench.md)
+[Shared-bus bench record](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/bench-shared-bus.md)
 
 ## Install the library
 
