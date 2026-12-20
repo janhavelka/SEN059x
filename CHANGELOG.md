@@ -4,6 +4,10 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Changed
+
+- Distinguished reusable RTU checks from measurement and probe behavior.
+
 ## [1.0.0] - 2026-12-15
 
 First release. SEN0592 support is verified on the bench with up to three units on one bus. SEN0591 support follows the manufacturer documents and has no bench observation yet.

@@ -15,6 +15,14 @@ The Arduino backend can expose buffered counts, drain and UART errors. Precise w
 
 ## Binding a measurement
 
+Reuse the existing codec and its [wire vectors](reference/protocol/modbus_vectors.csv)
+across owners. A common RTU helper can handle matching frame checks once
+it passes those vectors. Keep SKU interpretation and operation effects
+here. Reading distance starts a measurement. A generic register reader
+cannot decide whether a retry or presence probe is appropriate from FC03
+alone. Keep the separate probe operation. Reproduce shared faults in the
+library, then replay the case through each updated firmware binding.
+
 1. Select the SKU, product device ID, measurement kind and 8N1 format. Call `bind(error)` and `applyRuntimeConfig(config, nowMs, error)`. The standard binding accepts addresses 1–247 and baud rates of 9600, 19200, 38400, 57600 and 115200.
 2. Supply a `DeviceCommand` with request ID, device ID, kind and active absolute deadline to `start(command, nowMs)`. The binding can return `Accepted`, `Busy`, `Disabled`, `Unsupported` or `Rejected`. The owner retains each admitted command until collection.
 3. Poll the binding and take the revision-specific step. `Probe` builds a typed FC03 for the baud register. `Measure` builds an FC03 for the selected quantity. The owner controls UART, DE/RE, serialization, deadlines and retries. Deliver the resulting observation while the borrowed RX bytes are valid. `ReadLast` completes from cache with zero bus transfers.
