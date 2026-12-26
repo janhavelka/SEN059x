@@ -2,9 +2,11 @@
 
 2026-12-25 · [`main` at `5d00dc1cd005`](https://github.com/janhavelka/SEN059x/commit/5d00dc1cd0051985329190a768d3215224299e48)
 
-**3 confirmed functional bugs.**
+**2 open findings** · 2 medium
 
-## Scope and evidence
+Rechecked 2026-12-26 against `d983b3e`. A repeated fake-port test at 60,000 us returned timeout. Waiting to poll until 61,250 us returned OK for the same late byte. The [port contract](../examples/common/Exchange.h#L26-L34) allows foreground closure. With that option enabled an exact device-origin echo produced a diagnostic responder. The [Arduino](../examples/01_basic_bringup_cli/src/ArduinoBus.cpp#L192-L193) and [ESP-IDF](../examples/espidf_basic/main/IdfBus.cpp#L117-L126) adapters disable this fallback. The probe did not show a false attribution or a verified device effect.
+
+## Original review and evidence
 
 Portable FC03/FC06 codecs, typed measurement decoding and cache, configuration tokens, health and statistics, shared exchange and scheduler state transitions, UART adapter evidence, and related native fixtures and machine console contracts.
 
@@ -16,6 +18,8 @@ A separate Debug build with CMake, Ninja and MinGW GCC 15.1 on Windows passed al
 
 ## 1. Vendor settlement can succeed after its deadline despite late receive activity
 
+**Medium** · Polling time changes the cleanup status of the same transmission. The result is local send evidence only, with no verification of the device setting.
+
 [`examples/common/Exchange.h:59-63`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Exchange.h#L59-L63) · [`examples/common/Exchange.cpp:155-213`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Exchange.cpp#L155-L213) · [`examples/common/Scheduler.h:141-143`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Scheduler.h#L141-L143) · [`docs/cli-contract.md:73`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/docs/cli-contract.md#L73)
 
 **Reproduction** At 115200 baud drain a vendor FC06 at 695 us with an exclusive deadline of 60000 us. Deliver an incidental byte at 59500 us, then next service the empty UART at 61250 us.
@@ -26,25 +30,15 @@ A separate Debug build with CMake, Ninja and MinGW GCC 15.1 on Windows passed al
 
 **Regression test** Replay the late-byte timeline above and expect a TIMEOUT cleanup, successful local TX evidence, and retained recovery ownership. Also test a late service poll where the full quiet interval did fit before the deadline.
 
-## 2. Unqualified frame closure can identify a vendor responder
+## 2. Expired quarantine still triggers an attribution marker during write verification
 
-[`examples/common/Exchange.h:24-35`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Exchange.h#L24-L35) · [`examples/common/Exchange.h:82-93`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Exchange.h#L82-L93) · [`examples/common/Exchange.cpp:190-210`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Exchange.cpp#L190-L210) · [`examples/common/Exchange.cpp:264-277`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Exchange.cpp#L264-L277) · [`examples/common/Exchange.cpp:134-138`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Exchange.cpp#L134-L138) · [`docs/cli-contract.md:73`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/docs/cli-contract.md#L73)
-
-**Reproduction** Deliver the CRC-valid device-origin vendor FC06 echo 05 06 02 06 03 20 68 DF without qualified wire closure, using a port that permits foreground silence detection. After the listen window and foreground quiet interval, poll the port.
-
-**Observed behavior** The result names responder address 5 even while wireFrameClosed is false. The qualifier checks origin, lengths, CRC and observed gap errors but omits the required qualified wire closure. A foreground-only observation is enough to settle local TX but cannot establish one closed echo frame.
-
-**Recommended fix** Require qualified wire closure when setting vendorResponder, consistent with addressed FC06. Continue retaining incidental bytes and local settlement independently.
-
-**Regression test** Extend checkVendorResponder in test/native/test_exchange.cpp with a CRC-valid unframed device-origin echo, then check successful local settlement and an empty vendorResponder. Preserve the existing framed-echo success case.
-
-## 3. Expired quarantine still triggers an attribution marker during write verification
+**Medium** · A stale entry inserts an unbudgeted FC03 into an otherwise normal configuration sequence. Only the extra request was observed.
 
 [`examples/common/Scheduler.h:37-43`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Scheduler.h#L37-L43) · [`examples/common/Scheduler.h:197-208`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Scheduler.h#L197-L208) · [`examples/common/Scheduler.cpp:717-730`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Scheduler.cpp#L717-L730) · [`examples/common/Scheduler.cpp:857-859`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Scheduler.cpp#L857-L859) · [`examples/common/Scheduler.cpp:916-937`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Scheduler.cpp#L916-L937) · [`examples/common/Scheduler.cpp:1060-1070`](https://github.com/janhavelka/SEN059x/blob/5d00dc1cd0051985329190a768d3215224299e48/examples/common/Scheduler.cpp#L1060-L1070)
 
 **Reproduction** Timeout an addressed read, settle the wire and advance the clock beyond LATE_REPLY_HORIZON_US. Confirm the endpoint using a successful addressed FC03, then perform an addressed FC06 to that endpoint. The scheduler reports no quarantine and zero marker budget before the write.
 
-**Observed behavior** After the FC06 echo, startVerification still sees the expired entry in its backing array and dispatches a measurement marker instead of the verification FC03. This adds an unexpected ranging transaction and can consume the deadline budget reserved for readback, leaving the actual write unverified.
+**Observed behavior** After the FC06 echo, startVerification still sees the expired entry in its backing array and dispatches a measurement marker instead of the verification FC03. This adds a ranging transaction and can reduce the time available for readback. The probe stopped at that marker.
 
 **Recommended fix** Apply the same live(entry) predicate in startVerification as normal dispatch and attributionBudgetUs.
 
