@@ -8,9 +8,9 @@ Every configuration change needs the owner's authorization. Record its own entry
 
 ## Start
 
-Follow [COMMON](../COMMON.md) and [PROGRESS](../PROGRESS.md). Commit and sync only when the
-user authorizes Git delivery. Otherwise end with local changes and checks. Record the tested
-base and the in-scope edits, and preserve unrelated edits. Only the lead commits.
+Follow [COMMON](../COMMON.md) and [PROGRESS](../PROGRESS.md). Record the tested base and
+the in-scope edits, and preserve unrelated edits. The lead follows the repository's
+[Git workflow](../../../AGENTS.md#git-workflow). Git permission does not authorize bench operations.
 
 The prerequisite is the F1 corrective revision and a passing CI run on that exact commit,
 both recorded in the `bench-remediation` entry in PROGRESS with the changed entry points and
@@ -247,8 +247,8 @@ continue until the implementation fully satisfies the original prompt.
 Record `bench-sen0591` in [PROGRESS](../PROGRESS.md) with the fixture, the authorization
 record, tool and firmware revisions, the raw evidence path, per-row results, the marker
 qualification decision, the final state or safe stop, software changes and any remaining
-open behaviour. When the user authorizes Git delivery, the lead commits and syncs the
-verified change and records its CI run.
+open behaviour. The lead commits and syncs verified work and records CI results under
+the [repository policy](../../../AGENTS.md#ci-and-local-verification).
 
 Finish with a concise report of the audit findings, fixes made, and final verification
 results.

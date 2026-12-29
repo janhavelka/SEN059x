@@ -75,7 +75,7 @@ independent work.
   reads. Reading the distance registers starts a measurement, so account for
   the selected measurement mode when setting the application deadline.
 
-## Build, package and verification
+## Build and package
 
 - Use `library.json` as the version source. Use the repository version
   generator to synchronize the component manifest, Doxygen project number
@@ -85,17 +85,31 @@ independent work.
   PlatformIO installation. For native ESP-IDF work, use the project's SDK
   version in a side-by-side installation through `C:\esp\idf.cmd`.
   Keep IDF environment changes local to the build shell.
-- Read the relevant workflow and use its commands and pinned tool versions.
-  Run the [local checks](README.md) appropriate to the change. For reference
+
+## CI and local verification
+
+- Inspect the relevant workflows before implementation. Reuse their commands
+  and keep changes compatible with their platforms, pinned dependencies,
+  generated files and test registration.
+- Run focused [local checks](README.md) for each change. For reference
   or frame changes, run the offline Python tests, probe self-test and
   snapshot verification. After changing documentation links, a follow-up
   prompt or an operation case, run `python scripts/check_docs.py`. Build the
   ESP32-S3 example after edits to its sketch, pins or PlatformIO
   configuration.
-- Use focused local checks for small edits. When remote checks are in scope,
-  verify substantial API, build, dependency or integration changes in CI on
-  the exact final commit. Report any failed or unrun checks. Distinguish
-  published examples, offline tests, compile checks and physical observations.
+- Reserve remote CI dispatch and waiting for substantial behavior or API
+  changes, cross-module integration, persistence or security changes, build,
+  toolchain, dependency or workflow changes, and major integration or release
+  milestones. Judge impact as well as diff size.
+- Small documentation, comment, formatting and low-risk isolated edits need
+  appropriate local verification. Batch related work and avoid dispatching
+  unchanged suites or waiting for CI after every small push.
+- For major changes, verify the existing CI run on the exact final commit
+  through completion. Dispatch it if needed. Fix confirmed failures at their
+  cause without weakening checks. Honor existing hooks and required merge
+  and release checks. Never bypass checks or change triggers to avoid CI.
+  Report failed, blocked or unrun checks. Distinguish published examples,
+  offline tests, compile checks and physical observations.
 - Before tagging a release, check CI for every commit pushed for the release
   and for the exact commit to tag. Fix each failure at its cause without
   weakening checks, push the fix and tag only a commit whose complete CI run
@@ -105,16 +119,20 @@ independent work.
 
 ## Git workflow
 
-- Inspect the working tree, branch and upstream before editing. Check for
-  incoming changes and fast-forward when safe. Keep a sequence of prompts
-  on the existing branch unless the user requests a different workflow.
-- Preserve unrelated and in-progress work. Limit commits to the files or
-  hunks for the completed change. When agents share a checkout, the lead
-  integrates their work and owns Git operations.
-- Follow the user's Git scope for each task. Local-only work ends with local
-  changes and checks. When upstream delivery is authorized, use Conventional
-  Commits, push each verified chunk, and confirm the upstream commit. Report
-  conflicts or synchronization failures.
+- Before editing, inspect the working tree, branch, HEAD, remote and upstream.
+  Fetch incoming changes and fast-forward only when safe.
+- Keep the whole promptset on its existing branch. Do not create a branch or
+  worktree per prompt or agent unless the user asks.
+- Assume concurrent agents. Never stash, discard, overwrite or commit unrelated
+  changes. A dirty working tree alone is not a blocker.
+- After relevant checks pass, stage only your own files or hunks, then commit
+  and push each meaningful completed chunk, including multiple times within
+  one prompt and before finishing. No further permission is needed. Use
+  Conventional Commits. Honor explicit user requests to keep work local.
+- When using subagents, the lead integrates shared work and owns Git mutations.
+- Confirm that the intended upstream branch points to the pushed commit.
+  Follow the CI and local verification policy above. Report conflicts or
+  synchronization failures and never force-push to resolve them.
 - Use sibling repositories as read-only sources for conventions and consumer
   contracts. Keep integration work in the repository the user requested.
 

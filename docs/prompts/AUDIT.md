@@ -1,6 +1,6 @@
 # Follow-up execution and self-audit
 
-Use this procedure when executing a follow-up prompt. The **lead** owns integration, acceptance results, the ledger and any Git operations the user authorizes. Declare the selected output and record the base revision before assigning work. The prompt's own fresh audit closes its handoff.
+Use this procedure when executing a follow-up prompt. The **lead** owns integration, acceptance results, the ledger and the [Git workflow](../../AGENTS.md#git-workflow). Declare the selected output and record the base revision before assigning work. The prompt's own fresh audit closes its handoff.
 
 ## Delegate
 
@@ -27,6 +27,6 @@ Use this procedure when executing a follow-up prompt. The **lead** owns integrat
 
 ## Record the handoff
 
-Append a short evidence entry for the follow-up to [PROGRESS](PROGRESS.md) and update its status row. Include the follow-up and output, implemented files and public entry points, delegated roles or fallback, commands actually run, target/versions, evidence type, findings and fixes, regression check and gaps. Link paths or run IDs for longer evidence. Identify the tested revision. When the user authorizes Git delivery, a ledger entry committed with the change can cite the CI run on the pushed commit.
+Append a short evidence entry for the follow-up to [PROGRESS](PROGRESS.md) and update its status row. Include the follow-up and output, implemented files and public entry points, delegated roles or fallback, commands actually run, target/versions, evidence type, findings and fixes, regression check and gaps. Link paths or run IDs for longer evidence. Identify the tested revision. Confirm upstream synchronization and record the CI run for the tested commit when required by the [CI policy](../../AGENTS.md#ci-and-local-verification).
 
 Mark a follow-up Complete when its requirements run through the normal entry point and all in-scope findings have been resolved and rechecked. Mark remaining obligations Partial or Blocked with affected operations, SKU and evidence needed. A disabled fixture, a stub or a pass count that silently omits a required case cannot close an operation. `python scripts/check_docs.py` validates the prompt structure, the ledger row and the links. Test execution and review establish progress.
