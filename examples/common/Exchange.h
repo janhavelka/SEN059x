@@ -132,6 +132,7 @@ class Exchange {
   void parse(std::uint64_t now);
   void finish(Status status, std::uint64_t now, bool attributable = true);
   std::uint64_t nextWake(std::uint64_t now) const;
+  std::uint64_t vendorSettlementUs() const;
   void qualifyVendorReply();
   std::optional<std::uint64_t> awaitQuietLine(std::uint64_t deadline);
 
@@ -150,6 +151,7 @@ class Exchange {
   std::uint64_t listenUntilUs_ = 0;                 // Vendor reply window end, from DE release.
   std::optional<std::uint64_t> preSendActivityUs_;  // Last unsolicited RX seen before TX.
   bool ignoredFrame_ = false;
+  bool vendorPrefixClosed_ = false;  // Wire or permitted foreground boundary after vendor RX.
 };
 
 }  // namespace SEN059x::example

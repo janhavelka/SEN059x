@@ -26,6 +26,7 @@ const Bytes TEMP_REPLY{1, 3, 2, 1, 0x2C, 0xB8, 0x09};
 const Bytes ADDRESS_REQUEST{1, 3, 2, 0, 0, 1, 0x85, 0xB2};
 const Bytes WORD_ONE{1, 3, 2, 0, 1, 0x79, 0x84};
 const Bytes BAUD_REQUEST{1, 3, 2, 1, 0, 1, 0xD4, 0x72};
+const Bytes MARKER_REQUEST{1, 3, 1, 1, 0, 2, 0x94, 0x37};
 const Transition ADDRESS{Setting::Address,
                          {SettingUnit::Address, 5},
                          {1, 115200},
@@ -411,8 +412,8 @@ void silentNewBaudQuarantine(DeviceModel model) {
   CHECK(t.collect(ticket).status.code == Err::LINK_LOST);
   std::uint64_t read = 0;
   CHECK(t.owner.submitSettingRead(0, BAUD.setting, 95, 0, guardEnd + 1000000, read, BAUD.to));
-  t.send(guardEnd + 1000, {1, 3, 1, 1, 0, 2, 0x94, 0x37}, 9600);  // Marker before the read.
-  historical(t, BAUD, 20);  // The marker itself is not setting evidence.
+  t.send(guardEnd + 1000, MARKER_REQUEST, 9600);  // Marker before the read.
+  historical(t, BAUD, 20);                        // The marker itself is not setting evidence.
   t.drain(guardEnd + 11000);
   t.reply(guardEnd + 150000, {1, 3, 4, 2, 0xEF, 0, 0xFA, 0x4A, 0x3D});
   CHECK(!t.owner.quarantined({1, 9600}));
@@ -449,9 +450,71 @@ void cancelDuringHoldoff(DeviceModel model) {
         !t.owner.quarantined({1, 115200}));
 }
 
-// A quarantined intended endpoint answers the marker before the write's verification FC03.
-// The marker establishes attribution only; the readback alone confirms the setting.
-void quarantinedVerification(DeviceModel model) {
+// A successful read after expiry leaves the old slot occupied. It must not consume any
+// of the following threshold write's ordinary FC06 + FC03 budget.
+void expiredThresholdVerification(DeviceModel model, bool exhaustMarkers) {
+  Timeline t;
+  constexpr Endpoint at{1, 115200};
+  constexpr auto setting = Setting::SwitchThreshold;
+  constexpr SettingValue desired{SettingUnit::Millimetres, 750};
+  const Bytes request{1, 3, 2, 6, 0, 1, 0x65, 0xB3};
+  const Bytes write{1, 6, 2, 6, 2, 0xEE, 0xE9, 0x5F};
+  CHECK(t.owner.bind(0, model, at.address, at.bps));
+  const auto silentRead = [&](const Bytes& expected, Err outcome) {
+    const auto start = t.port.time;
+    std::uint64_t ticket = 0;
+    CHECK(t.owner.submitSettingRead(0, setting, 90, 1, start + 100000, ticket));
+    t.send(start, expected);
+    t.drain(start + 695);
+    t.poll(start + 100000);
+    CHECK(t.collect(ticket).status.code == outcome && t.owner.guardUntilUs());
+    t.poll(*t.owner.guardUntilUs());
+    CHECK(t.owner.settled() && t.owner.quarantined(at));
+  };
+  silentRead(request, Err::TIMEOUT);
+  if (exhaustMarkers) {
+    silentRead(MARKER_REQUEST, Err::LINK_LOST);
+    silentRead({1, 3, 1, 0, 0, 3, 0x04, 0x37}, Err::LINK_LOST);
+    CHECK(t.owner.counters().markers == 2 && t.owner.attributionBudgetUs(0) == 0);
+  }
+  const auto expiry = t.port.time + 1000000;  // One second from the last guard settlement.
+  t.poll(expiry - 1);
+  CHECK(t.owner.quarantined(at));
+  t.poll(expiry);
+  CHECK(!t.owner.quarantined(at) && t.owner.attributionBudgetUs(0) == 0);
+  for (const auto& entry : t.owner.quarantine()) {
+    CHECK(!entry);
+  }
+
+  read(t, 0, setting, request, {1, 3, 2, 0, 100, 0xB9, 0xAF});
+  const auto before = t.port.writes.size();
+  const auto markers = t.owner.counters().markers;
+  ConfigurationOperation plan;
+  CHECK(t.owner.previewWrite(0, setting, desired, plan));
+  CHECK(plan.before.trusted && plan.before.observed && plan.before.observed->value.rawWord == 100);
+  CHECK(t.port.writes.size() == before);
+  const auto start = t.port.time;
+  std::uint64_t ticket = 0;
+  CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
+  CHECK(t.owner.submitWrite(0, setting, desired, SESSION, 91, 2, start + 108393, ticket));
+  t.send(start, write);
+  t.drain(start + 695);
+  t.reply(start + 5000, write);
+  t.send(start + 5000, request);
+  t.drain(start + 5695);
+  t.reply(start + 35000, {1, 3, 2, 2, 0xEE, 0x39, 0x68});
+  const auto result = t.collect(ticket);
+  CHECK(result.status && result.completedUs == start + 35000 && result.attempts == 2);
+  CHECK(result.write && result.write->ackStatus && result.write->ackStatus->ok());
+  CHECK(result.write->verified && result.write->readback &&
+        result.write->readback->value.rawWord == 750);
+  CHECK(t.owner.counters().markers == markers && t.port.writes.size() == before + 2);
+}
+
+enum class BaudVerification { Live, ExpiresDuringHoldoff, MissingReadback };
+
+// Evaluate the intended endpoint's quarantine at verification, after the holdoff.
+void quarantinedVerification(DeviceModel model, BaudVerification scenario) {
   Timeline t;
   CHECK(t.owner.bind(0, model, 1, 9600));
   std::uint64_t probe = 0;
@@ -462,29 +525,50 @@ void quarantinedVerification(DeviceModel model) {
   t.poll(*t.owner.guardUntilUs());
   CHECK(t.owner.settled() && t.owner.quarantined(BAUD.to));
   CHECK(t.collect(probe).status.code == Err::TIMEOUT);
+  const bool expires = scenario == BaudVerification::ExpiresDuringHoldoff;
+  if (expires) {
+    // The seed takes 20 ms, leaving 55 ms of quarantine when the write starts.
+    t.poll(t.port.time + 1000000 - 75000);
+  }
   seed(t, model, BAUD);
   CHECK(t.owner.attributionBudgetUs(0) == 0 && t.owner.attributionBudgetUs(0, BAUD.to) > 0);
   const auto start = t.port.time;
+  const auto deadline = start + 200000 + t.owner.attributionBudgetUs(0, BAUD.to);
   std::uint64_t ticket = 0;
   CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
-  CHECK(t.owner.submitWrite(0, BAUD.setting, BAUD.desired, SESSION, 91, 2,
-                            start + 200000 + t.owner.attributionBudgetUs(0, BAUD.to), ticket));
+  CHECK(t.owner.submitWrite(0, BAUD.setting, BAUD.desired, SESSION, 91, 2, deadline, ticket));
   t.send(start, BAUD.write);
   t.drain(start + 1000);
   t.reply(start + 5000, BAUD.write);
-  const auto verifyAt = start + 5000 + BAUD_SWITCH_HOLDOFF_US;
-  t.send(verifyAt, {1, 3, 1, 1, 0, 2, 0x94, 0x37}, 9600);
-  t.drain(verifyAt + 10000);
-  t.reply(verifyAt + 130000, {1, 3, 4, 2, 0xEF, 0, 0xFA, 0x4A, 0x3D});
+  CHECK(t.owner.quarantined(BAUD.to));
+  auto verifyAt = start + 5000 + 100000;  // ACK followed by the 100 ms holdoff.
+  t.poll(verifyAt - 1);
+  CHECK(t.owner.quarantined(BAUD.to) == !expires && t.port.writes.size() == 3);
+  if (!expires) {
+    t.send(verifyAt, MARKER_REQUEST, 9600);
+    t.drain(verifyAt + 10000);
+    t.reply(verifyAt + 130000, {1, 3, 4, 2, 0xEF, 0, 0xFA, 0x4A, 0x3D});
+    verifyAt += 130000;
+  }
   CHECK(!t.owner.quarantined(BAUD.to) && !t.owner.endpointTrusted(0));
-  t.send(verifyAt + 130000, BAUD.verification, 9600);
-  t.drain(verifyAt + 140000);
-  t.reply(verifyAt + 160000, BAUD.newReply);
+  t.send(verifyAt, BAUD.verification, 9600);
+  t.drain(verifyAt + 10000);
+  CHECK(t.owner.counters().markers == (expires ? 0u : 1u));
+  if (scenario == BaudVerification::MissingReadback) {
+    t.poll(deadline);
+    const auto result = t.collect(ticket);
+    CHECK(result.status.code == Err::LINK_LOST && result.write && !result.write->verified);
+    CHECK(result.write->ackStatus && result.write->ackStatus->ok() && !result.write->readback);
+    CHECK(result.write->readStatus && result.write->readStatus->code == Err::TIMEOUT);
+    historical(t, BAUD, static_cast<std::uint32_t>(start / 1000));
+    return;
+  }
+  t.reply(verifyAt + 30000, BAUD.newReply);
   const auto result = t.collect(ticket);
   CHECK(result.status && result.attempts == 2 && result.write && result.write->verified);
-  CHECK(t.owner.endpointTrusted(0) && t.owner.counters().markers == 1);
+  CHECK(t.owner.endpointTrusted(0) && result.write->ackStatus && result.write->ackStatus->ok());
   // The new endpoint's health record counts the verification only, never the marker.
-  CHECK(t.owner.health(0).totalSuccess == 1 && t.port.writes.size() == 5);
+  CHECK(t.owner.health(0).totalSuccess == 1 && t.port.writes.size() == (expires ? 4u : 5u));
 }
 
 // A deadline inside the holdoff ends the write once with its ACK; no readback is sent.
@@ -663,7 +747,11 @@ int main() {
     silentNewBaud(model);
     silentNewBaudQuarantine(model);
     cancelDuringHoldoff(model);
-    quarantinedVerification(model);
+    quarantinedVerification(model, BaudVerification::Live);
+    quarantinedVerification(model, BaudVerification::MissingReadback);
+    quarantinedVerification(model, BaudVerification::ExpiresDuringHoldoff);
+    expiredThresholdVerification(model, false);
+    expiredThresholdVerification(model, true);
     holdoffDeadline(model);
     verificationConfigureFailure(model);
     partialTxAndFailedDrain(model, false);

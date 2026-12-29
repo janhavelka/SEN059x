@@ -139,16 +139,52 @@ On 15 December a third SEN0592 joined at address 1, and all three answered with 
 - **M3:** heads A and B were about 2 cm apart, facing a wall at about 66 cm. Head B read 658–662 mm throughout. Head A read 651–655 mm alone and up to 662 mm in part of the sequences after head C. The scene was not static, so the shift is not attributed. A head lying face down read 29–70 mm with no status word.
 - **Still optional:** S1 with tape-measured distances, and S2 no target at level 1 with one head alone.
 
+## Software evidence
+
+### F4 — Write verification and vendor settlement
+
+**Output `bench-console-write-corrections`, 29 December 2026.** [F4](followup/F4-write-verification-and-vendor-settlement.md) builds on F1 `bench-remediation` and the guard and horizon changes in `b417133` and `e473d85`. Base and tested HEAD were `e197f52c141f684e56745594a3695f029f7691ec` on synchronized `main`, plus the local edits below. The index was clean on entry. The working tree already contained the reviewed [audit](../functional-audit-2026-12-25.md), F4 index and ledger edits, and the untracked prompt. The SHA-256 of `git diff --binary HEAD -- examples/common test/native` was `5fe13db1969e1052fc6e50d5127da424567a76db7a453a235a4ecd96ccd9bb90`.
+
+**Findings and replacements.** Replayed separately on SEN0591 and SEN0592 with synthetic UART traffic. Threshold cases use table 2 register `0x0206`. The corrections supersede the following behavior of the shared example owner at the base.
+
+| Case | Failure before correction | Fix and regression evidence |
+| --- | --- | --- |
+| A · Medium | After expiry, an ACK triggered an unnecessary marker, or immediate `LINK_LOST` with all reply lengths exhausted. Expiry during the baud holdoff also sent a marker. | [Scheduler.cpp](../../examples/common/Scheduler.cpp) checks live entries at verification. [test_scheduler_commissioning.cpp](../../test/native/test_scheduler_commissioning.cpp) now passes all six previously failing cases and four live controls. Readback verifies 750 mm at 35 ms with the ordinary 108,393 µs budget. A live marker alone leaves the value unconfirmed and preserves the ACK. |
+| B · Low | [Exchange.cpp](../../examples/common/Exchange.cpp) accepted equality at 53,140 µs, a late poll after RX at 59,500 µs with a 60,000 µs deadline, and premature settlement near the clock limit. | The listener and wake calculation use the later of window end and last delivery, clipping to the exclusive deadline before addition. [test_exchange.cpp](../../test/native/test_exchange.cpp) checks bounded wakes and UART precedence. [test_scheduler_vendor.cpp](../../test/native/test_scheduler_vendor.cpp) checks local TX success, timeout and guard recovery. With a 62,740 µs deadline, final RX at 60,989 µs still succeeds on a late poll. RX at 60,990 or 62,240 µs times out. |
+| C · Low | An empty foreground poll established a gap between fragments at 14 and 18 ms, yet they produced responder 5. | [Exchange.h](../../examples/common/Exchange.h) and Exchange.cpp remember closure after a prefix until the next exchange. The exchange tests retain all eight bytes, reject a split across a proven boundary and accept intact or buffered echoes without a proven gap. |
+
+**Review.** One reviewer checked source tables, frames, budgets and callers. Two implementers reproduced A and B/C separately with passing controls before correcting the owner. The lead integrated the fixes and added [test_idf_port.cpp](../../test/native/test_idf_port.cpp) replays through the human and machine dispatchers, covering preview, exact TX, deadlines, lost ACK, independent readback, settings and health. Fresh parallel reviews covered scope, implementation, and tests and simplicity. They found three low-severity gaps. The console replay now checks the human responder label and separate machine settlement fields, the commissioning tests use independent one-second and 100 ms expectations, and shifted [audit](../functional-audit-2026-12-25.md) links point to the original revision. A temporary build suppressing the human responder label failed the new check. The unmodified console passed. All three reviewers rechecked the fixes without further findings.
+
+**Host simulation.** A clean Windows Release build with CMake 4.2.1, Ninja 1.13.2 and MinGW GCC 15.2.0 passed. Used `cmake -S test/native -B .pio/f4-host -G Ninja -DCMAKE_BUILD_TYPE=Release`, `cmake --build .pio/f4-host --config Release` and `ctest --test-dir .pio/f4-host -C Release --no-tests=error --output-on-failure`. The [F4 selection](followup/F4-write-verification-and-vendor-settlement.md#acceptance) passed 7/7 and the full suite passed 35/35 after review.
+
+Python 3.13.12 passed `python test/native/run_fault_campaign.py --build-dir .pio/f4-host` with 1,758 cases in 534 transcripts across both models and all three host profiles. Local evidence is in `.pio/f4-host/campaign.jsonl`. All 86 tests passed with `python -m unittest discover -s test -v`. The probe self-test (`python examples/python/sen059x_probe.py --self-test`), `python scripts/fetch_originals.py --verify` (30/30 snapshots), `python scripts/generate_version.py check`, clang-format on the seven changed C++ files and `git diff --check` passed.
+
+**ESP32-S3 builds.** All three consoles compiled and linked with the default pins. The native console built with `C:\esp\idf.cmd 5.5.5 -C examples/espidf_basic -B C:\esp\build\sen059x-f4-cli -D IDF_TARGET=esp32s3 build` using a side-by-side installation of ESP-IDF v5.5.5.
+
+Ran `pio --version`, `pio run --project-dir examples/01_basic_bringup_cli -e <profile> -j 4` and `pio pkg list --project-dir examples/01_basic_bringup_cli -e <profile>` in separate environments for `esp32-s3-devkitc-1` with Xtensa GCC 14.2.0.
+
+| Profile | PlatformIO Core | Platform | Arduino-ESP32 | Result |
+| --- | --- | --- | --- | --- |
+| `sen059x-cli-esp32s3` | 6.2.0 | 8.0.0 | 3.3.12 (`4.30312.261024`, S3 libs 3.3.12, tool-esptool 2.50400.0) | Passed |
+| `sen059x-cli-fieldcore-esp32s3` | 6.1.19 | 55.03.311 | 3.3.11 (IDF libs `5.5.5+sha.b774170ff46`) | Passed |
+
+The initial FieldCore build mixed Python 3.13 with a Python 3.11 LittleFS extension. The next attempt could not locate the nested Xtensa compiler. Using a project-local Python 3.11 environment and the matching package's `xtensa-esp-elf/bin` on the build shell's path resolved both issues. No board configuration changed.
+
+**Handoff.** Updated the [changelog](../../CHANGELOG.md), appended the [audit disposition](../functional-audit-2026-12-25.md#f4-disposition) and synchronized the [index](README.md). `python scripts/check_docs.py` passed. No F4 software cases remain open. Local verification only, with no push, remote CI, flash or physical observation. The F2 bench status is unchanged.
+
 ## Follow-ups
 
-Each active follow-up has one row here. Set its status when work starts or stops, and add its evidence entry under the physical evidence above. [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md)
+Each active follow-up has one row here. Set its status when work starts or stops. Record software checks separately from physical observations. [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md) · [F4 — Write verification and vendor settlement](followup/F4-write-verification-and-vendor-settlement.md)
 
 | Follow-up | Output | Status |
 | --- | --- | --- |
 | F2 | `bench-sen0591` | Blocked |
 | F3 | `bench-shared-bus` | Complete |
+| F4 | `bench-console-write-corrections` | Complete |
 
 F2 depends on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
+
+F4 closes the three confirmed issues in the [functional audit](../functional-audit-2026-12-25.md#f4-disposition) of the shared example bus owner. [Software evidence](#software-evidence)
 
 ## Open items
 

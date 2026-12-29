@@ -234,6 +234,47 @@ void checkGuardSettlesVendor(DeviceModel model) {
   CHECK(t.port.writes.size() == 2 && t.owner.endpointTrusted(0) &&
         !t.owner.settingSnapshot(0, entry.setting).trusted);
 }
+
+void checkLateVendorRx(DeviceModel model, std::uint64_t budget, std::uint64_t lastByte,
+                       std::uint64_t poll, Err expected) {
+  Timeline t;
+  const auto& entry = CASES[3];  // Threshold 100 -> 750 mm.
+  CHECK(t.owner.bind(0, model, 1, 115200, ISOLATED));
+  runRead(t, entry, {1, 115200}, entry.initialWord);
+  CHECK(t.owner.grantIsolatedMaintenance(0, SESSION));
+  const auto start = t.port.time;
+  std::uint64_t ticket = 0;
+  CHECK(t.owner.submitWrite(0, entry.setting, entry.value, SESSION, 31, 2, start + budget, ticket,
+                            VENDOR));
+  t.send(start, entry.vendorFrame);
+  t.drain(start + 695);
+  // For the console budget, traffic keeps the listener open. The 60 ms case instead
+  // deliberately defers service beyond the normal window and delivers just one byte.
+  if (budget == 62740) {
+    for (unsigned at = 53000; at < lastByte; at += 1500) {
+      t.port.deliver({1}, AckOrigin::Device, false);
+      t.poll(start + at);
+    }
+  }
+  t.port.deliver({1}, AckOrigin::Device, false);
+  t.poll(start + lastByte);
+  CHECK(!t.owner.settled());
+  t.poll(start + poll);
+  const auto result = t.collect(ticket);
+  CHECK(result.completedUs == start + poll && result.exchange.lastDeliveryUs == start + lastByte);
+  CHECK(result.write && result.exchange.txDrained && result.exchange.status.code == expected);
+  const auto& op = *result.write;
+  CHECK(op.primary && op.primary->ok() && op.tx == TxProgress::Complete);
+  CHECK(op.cleanup && op.cleanup->code == expected && result.cleanup.code == expected);
+  CHECK(!op.ackStatus && !op.verified && !op.readback);
+  if (expected == Err::TIMEOUT) {
+    CHECK(!t.owner.settled() && t.owner.guardUntilUs());
+    t.poll(*t.owner.guardUntilUs());
+    CHECK(t.owner.quarantined({1, 115200}));
+  }
+  CHECK(t.owner.settled() && t.port.writes.size() == 2 && !t.owner.stats().retryCount);
+  CHECK(t.owner.endpointTrusted(0) && !t.owner.settingSnapshot(0, entry.setting).trusted);
+}
 }  // namespace
 
 int main() {
@@ -241,6 +282,12 @@ int main() {
     checkStandardRefusal(model);
     checkFailedSettlement(model);
     checkGuardSettlesVendor(model);
+    checkLateVendorRx(model, 60000, 59500, 60000, Err::TIMEOUT);
+    checkLateVendorRx(model, 62740, 62240, 62740, Err::TIMEOUT);
+    checkLateVendorRx(model, 62740, 60989, 63990, Err::OK);
+    checkLateVendorRx(model, 60000, 59500, 61250, Err::TIMEOUT);
+    checkLateVendorRx(model, 62740, 62240, 63990, Err::TIMEOUT);
+    checkLateVendorRx(model, 62740, 60990, 63990, Err::TIMEOUT);
     for (const auto& entry : CASES) {
       checkVendorWrite(model, entry);
     }

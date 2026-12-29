@@ -8,6 +8,12 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Distinguished reusable RTU checks from measurement and probe behavior.
 
+### Fixed
+
+- Both example consoles now skip expired quarantine entries when verifying an addressed write, including after a baud change. Live entries still require an attribution marker.
+- An isolated vendor send now times out if the full quiet interval after the listen window and last received byte cannot finish before the deadline. A delayed poll can still confirm an interval that finished in time.
+- The vendor responder diagnostic no longer joins fragments across a frame boundary observed by foreground polling.
+
 ## [1.0.0] - 2026-12-15
 
 First release. SEN0592 support is verified on the bench with up to three units on one bus. SEN0591 support follows the manufacturer documents and has no bench observation yet.

@@ -717,7 +717,7 @@ void Scheduler::finishHoldoff(Status status) {
 Status Scheduler::startVerification(Operation& op) {
   const auto intended = bindings_[op.binding].configuration.operation().intended;
   for (const auto& entry : quarantine_) {
-    if (entry && sameEndpoint(entry->endpoint, intended)) {
+    if (live(entry) && sameEndpoint(entry->endpoint, intended)) {
       // The write keeps its FC06 request identity; the marker carries the moved generation.
       const auto generation = op.result.exchange.request.bindingGeneration;
       const auto status = startMarker(op, intended, entry->replyLengths);

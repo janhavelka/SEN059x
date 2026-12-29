@@ -93,6 +93,7 @@ Status Exchange::begin(ExchangeRequest request, DeviceHealth& health, Measuremen
   health_ = addressed ? &health : nullptr;
   cache_ = request.publishMeasurement ? cache : nullptr;
   ignoredFrame_ = false;
+  vendorPrefixClosed_ = false;
   preSendActivityUs_.reset();
   phase_ = Phase::PreSend;
   return Ok();
@@ -159,7 +160,7 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
   const auto batch = port_.read(rx_ + offset, room);
   const auto now = port_.nowUs();  // Foreground delivery time, including the bounded read itself.
   if (batch.total || batch.copied) {
-    if (vendor && result_.rxTotal && result_.wireFrameClosed) {
+    if (vendor && vendorPrefixClosed_) {
       result_.wireGapError = true;  // A closed candidate followed by more bytes is not one frame.
     }
     if (ignoredFrame_) {
@@ -193,19 +194,21 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
   if (vendor) {
     // All RX is incidental to the local send. Retain its prefix and count, listen through
     // the reply window and wait for a full quiet interval after the most recent delivery.
+    if (result_.rxTotal && (result_.wireFrameClosed || quietAfterDelivery)) {
+      vendorPrefixClosed_ = true;
+    }
     if ((offset && batch.wireFrameStarted) ||
         (batch.wireGapUs && *batch.wireGapUs > interCharacterUs_)) {
       result_.wireGapError = true;
     }
+    const auto settlement = vendorSettlementUs();
     if (!batch.uartStatus || batch.overflow) {
       finish(batch.uartStatus.ok() ? Status{Err::FRAME_ERROR, 0, "UART overflow during settlement"}
                                    : batch.uartStatus,
              now);
-    } else if (!batch.total && !batch.copied && quietAfterDelivery &&
-               readStart >= listenUntilUs_ + closureUs_ &&
-               listenUntilUs_ + closureUs_ <= result_.request.deadlineUs) {
-      // Silence for one closure after the window settles the send, even when observed on a
-      // late poll, provided that closure fell before the deadline.
+    } else if (quietAfterDelivery && readStart >= settlement &&
+               settlement < result_.request.deadlineUs) {
+      // A late poll is valid only if the entire quiet interval fit before the deadline.
       qualifyVendorReply();
       finish(Ok(), now);
     } else if (now >= result_.request.deadlineUs) {
@@ -277,6 +280,14 @@ void Exchange::qualifyVendorReply() {
   }
 }
 
+std::uint64_t Exchange::vendorSettlementUs() const {
+  // Both the listen window and the latest delivery need one full closure. A gap that
+  // cannot fit is clipped to the exclusive deadline so we keep listening until expiry.
+  const auto start = std::max(listenUntilUs_, result_.lastDeliveryUs);
+  const auto deadline = result_.request.deadlineUs;
+  return start >= deadline || deadline - start <= closureUs_ ? deadline : start + closureUs_;
+}
+
 std::uint64_t Exchange::nextWake(std::uint64_t now) const {
   if (done() || phase_ == Phase::Idle) {
     return NO_WAKE;
@@ -286,11 +297,10 @@ std::uint64_t Exchange::nextWake(std::uint64_t now) const {
     return now;
   }
   std::uint64_t delay = std::min<std::uint64_t>(interCharacterUs_, deadline - now);
-  if (phase_ == Phase::SettleVendor && now < listenUntilUs_ + closureUs_) {
-    return now + std::min<std::uint64_t>(delay, listenUntilUs_ + closureUs_ - now);
+  if (phase_ == Phase::SettleVendor) {
+    return std::clamp(vendorSettlementUs(), now, now + delay);
   }
-  if (phase_ == Phase::SettleVendor ||
-      (phase_ == Phase::Receive && result_.rxTotal && !ignoredFrame_)) {
+  if (phase_ == Phase::Receive && result_.rxTotal && !ignoredFrame_) {
     const auto elapsed = now - result_.lastDeliveryUs;
     if (elapsed >= closureUs_) {
       return now;

@@ -343,46 +343,134 @@ void checkPreSendDiscard() {
   CHECK(busy.health.healthSnapshot().totalFailures == 0);
 }
 
-// Only one closed, device-origin, exact FC06 echo names a vendor responder. Two closed
-// fragments that join into a CRC-valid echo stay raw evidence only.
-void checkVendorResponder(bool split) {
-  Fixture f;
+// Isolated FC06 to the table 2 switch threshold, 800 mm on either model.
+void sendVendor(Fixture& f, std::uint64_t deadline) {
   f.request.context = {
-      DeviceModel::SEN0592,          255, FunctionCode::WriteSingleRegister, 0x0206, 800,
+      f.request.context.model,       255, FunctionCode::WriteSingleRegister, 0x0206, 800,
       AddressPolicy::DFRobotIsolated};
   f.request.publishMeasurement = false;
   f.request.scope = WriteScope::VendorSendOnly;
-  f.request.deadlineUs = f.port.time + 100000;
+  f.request.deadlineUs = deadline;
+  f.port.drained = false;
   f.send({255, 6, 2, 6, 3, 0x20, 0x7C, 0x85});
-  f.drain(FAST.drain);
-  const Bytes echo{5, 6, 2, 6, 3, 0x20, 0x68, 0xDF};  // SEN0592 bench capture, address 5.
-  if (split) {
-    Delivery first{{echo.begin(), echo.begin() + 4}};
-    first.wireClosed = true;
-    f.deliver(FAST.drain + 13000, first);
-    Delivery second{{echo.begin() + 4, echo.end()}};
-    second.wireClosed = true;
-    f.deliver(FAST.drain + 15000, second);
-  } else {
-    Delivery whole{echo};
-    whole.wireClosed = true;
-    f.deliver(FAST.drain + 13000, whole);
-  }
-  f.poll(FAST.drain + 60000);
-  const auto& r = f.exchange.result();
-  CHECK(f.exchange.done() && r.status.ok() && r.rxTotal == 8);
-  CHECK(r.vendorResponder == (split ? std::nullopt : std::optional<std::uint8_t>{5}));
-  CHECK(r.wireGapError == split);
+  f.drain(f.port.time + FAST.drain);
 }
 
-void checkBusyReceiver(bool vendor) {
-  Fixture f;
+void checkVendorDeadline(DeviceModel model, std::uint64_t start, std::uint64_t deadline,
+                         std::uint64_t completion, Err expected) {
+  Fixture f(FAST, 16, model);
+  f.port.time = start;
+  sendVendor(f, deadline);
+  // Follow returned wakes through the window and closure, even near the clock limit.
+  auto wake = f.poll(f.port.time);
+  if (start == UINT64_MAX - 30000) {
+    CHECK(f.port.time < wake && wake <= deadline);
+    wake = f.poll(start + 695 + 1750);
+    CHECK(!f.exchange.done());  // The listen window cannot have elapsed.
+  }
+  while (!f.exchange.done()) {
+    CHECK(f.port.time < wake && wake <= deadline);
+    wake = f.poll(wake);
+  }
+  const auto& r = f.exchange.result();
+  CHECK(wake == UINT64_MAX && r.txDrained && r.txDrainedUs == start + 695);
+  CHECK(r.status.code == expected && r.completedUs == completion);
+}
+
+void checkVendorPoll(DeviceModel model) {
+  Fixture f(FAST, 16, model);
+  sendVendor(f, 60000);
+  // An empty read that spans the end of the gap must be checked again.
+  f.port.readDurationUs = 2;
+  const auto wake = f.poll(53139);
+  CHECK(!f.exchange.done() && wake == 53141);
+  // Even if the gap fit, a port error at the next check takes precedence.
+  f.deliver(60000, {{}, AckOrigin::Unknown, std::nullopt, {Err::IO, 17, "UART error"}});
+  const auto& r = f.exchange.result();
+  CHECK(f.exchange.done() && r.status.code == Err::IO && r.status.detail == 17);
+}
+
+void checkVendorResponder(DeviceModel model) {
+  Fixture f(FAST, 16, model);
+  const Bytes echo{5, 6, 2, 6, 3, 0x20, 0x68, 0xDF};  // SEN0592 bench capture, address 5.
+  const std::optional<std::uint8_t> responder{5};
+  const auto emptyPolls = [&](std::uint64_t start, unsigned from, unsigned until) {
+    for (auto at = from; at < until; at += 250) {
+      f.poll(start + at);
+    }
+  };
+  const auto whole = [&](Delivery delivery, std::optional<std::uint8_t> expected) {
+    const auto start = f.port.time;
+    sendVendor(f, start + 100000);
+    emptyPolls(start, 750, 14000);
+    f.deliver(start + 14000, delivery);
+    emptyPolls(start, 14250, 53500);
+    const auto& r = f.exchange.result();
+    CHECK(f.exchange.done() && r.status && r.rxTotal == 8);
+    CHECK(r.vendorResponder == expected && r.wireFrameClosed == delivery.wireClosed);
+  };
+  whole({echo}, responder);
+  whole({echo, AckOrigin::Device, std::nullopt, Ok(), true}, responder);
+  whole({echo, AckOrigin::LocalEcho}, std::nullopt);
+  whole({echo, AckOrigin::Unknown}, std::nullopt);
+  whole({echo, AckOrigin::Device, 751}, std::nullopt);
+  whole({{5, 6, 2, 6, 3, 0x20, 0x68, 0xDE}}, std::nullopt);  // Bad CRC.
+  whole({{5, 6, 2, 5, 3, 0x20, 0x98, 0xDF}}, std::nullopt);  // Wrong register, valid CRC.
+  whole({{5, 6, 2, 6, 3, 0x21, 0xA9, 0x1F}}, std::nullopt);  // Wrong value, valid CRC.
+
+  struct Split {
+    unsigned secondAt;
+    bool pollBetween;
+    bool firstClosed;
+    bool lastClosed;
+    bool separateFrames;
+  };
+  // Time between buffered batches alone cannot prove a gap. An empty poll after t3.5 can.
+  const Split cases[] = {
+      {14250, true, false, false, false},   // Contiguous batches.
+      {18000, false, false, false, false},  // Delayed foreground service.
+      {18000, false, true, true, true},     // Wire boundary alone suffices.
+      {18000, true, true, true, true},      // Both frames closed by the port.
+      {18000, true, false, false, true},    // Foreground boundary only.
+      {18000, true, false, true, true},     // Only the second end has port evidence.
+  };
+  for (const auto& test : cases) {
+    const auto start = f.port.time;
+    sendVendor(f, start + 100000);
+    Delivery first{{echo.begin(), echo.begin() + 4}};
+    first.wireClosed = test.firstClosed;
+    Delivery second{{echo.begin() + 4, echo.end()}};
+    second.wireClosed = test.lastClosed;
+    emptyPolls(start, 750, 14000);
+    f.deliver(start + 14000, first);
+    if (test.pollBetween) {
+      emptyPolls(start, 14250, test.secondAt);
+    }
+    f.deliver(start + test.secondAt, second);
+    emptyPolls(start, test.secondAt + 250, 53500);
+    const auto& r = f.exchange.result();
+    CHECK(f.exchange.done() && r.status && r.rxTotal == 8 && r.rxAccessible == 8);
+    CHECK(std::equal(echo.begin(), echo.end(), r.vendorRx.begin()));
+    CHECK(r.vendorResponder == (test.separateFrames ? std::nullopt : responder));
+    CHECK(r.wireGapError == test.separateFrames && r.wireFrameClosed == test.lastClosed);
+  }
+  whole({echo}, responder);  // Reuse must forget the prior split.
+  CHECK(f.health.healthSnapshot().totalSuccess == 0 &&
+        f.health.healthSnapshot().totalFailures == 0);
+
+  sendVendor(f, f.port.time + 100000);
+  f.deliver(f.request.deadlineUs, {echo, AckOrigin::Device, std::nullopt, Ok(), true, true});
+  const auto& error = f.exchange.result();
+  CHECK(error.overflow && !error.vendorResponder && error.status.code == Err::FRAME_ERROR);
+}
+
+void checkBusyReceiver(DeviceModel model, bool vendor) {
+  Fixture f(FAST, 16, model);
   f.port.allowForegroundClosure = false;
   f.request.deadlineUs += 10000;
   if (vendor) {
-    f.request.context = {
-        DeviceModel::SEN0591,          255, FunctionCode::WriteSingleRegister, 0x0200, 5,
-        AddressPolicy::DFRobotIsolated};
+    f.request.context = {model,  255, FunctionCode::WriteSingleRegister,
+                         0x0200, 5,   AddressPolicy::DFRobotIsolated};
     f.request.publishMeasurement = false;
     f.request.scope = WriteScope::VendorSendOnly;
     f.send({255, 6, 2, 0, 0, 5, 0x5D, 0xAF});
@@ -722,10 +810,16 @@ int main() {
   checkProcessed();
   checkPollAcrossClosure();
   checkPreSendDiscard();
-  checkVendorResponder(false);
-  checkVendorResponder(true);
-  checkBusyReceiver(false);
-  checkBusyReceiver(true);
+  for (auto model : {DeviceModel::SEN0591, DeviceModel::SEN0592}) {
+    checkVendorDeadline(model, 0, 53139, 53139, Err::TIMEOUT);
+    checkVendorDeadline(model, 0, 53140, 53140, Err::TIMEOUT);
+    checkVendorDeadline(model, 0, 53141, 53140, Err::OK);
+    checkVendorDeadline(model, UINT64_MAX - 30000, UINT64_MAX - 1, UINT64_MAX - 1, Err::TIMEOUT);
+    checkVendorPoll(model);
+    checkVendorResponder(model);
+    checkBusyReceiver(model, false);
+    checkBusyReceiver(model, true);
+  }
   checkQueuedBatches();
   checkTxFailures();
   checkDeadline(FAST.deadline);
