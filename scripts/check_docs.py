@@ -66,6 +66,8 @@ def link_hint(root, target):
         return ""
     if target.name in MOVED:
         return f" (moved to {MOVED[target.name]})"
+    if target.parent == prompts_dir(root) / "followup":
+        return " (see docs/prompts/README.md#history for archived follow-ups)"
     return f" (archived at {ARCHIVE})"
 
 

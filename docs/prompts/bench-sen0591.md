@@ -20,6 +20,11 @@ stop were never entered. Start with the [read-only smoke test](followup/F2-sen05
 after verifying the fixture. The eight addressed settings and four measurements
 must then be captured at the actual endpoint before any commissioning.
 
+The [14 December tool review](PROGRESS.md#f2--sen0591-bench-parity) and
+[baud trials](../reference/measurement-and-configuration.md#configuration-on-the-rs485-models)
+postdate this preflight. Those trials used a SEN0592. The SEN0591 rows below
+are still open.
+
 ## Offline evidence
 
 Base `bfa9c3bee579de59d1b7416ba83a9fa21c203d82`, clean main. Evidence directory
@@ -174,7 +179,7 @@ records. R contains raw frames. An open cell has no supporting capture here.
 - **Persistence.** In table order, SEN0592 R249–284 shows changes and reads
   of 5, 3, 0, 1234, 2, 1, 3, 4.
   R299–332 shows restoration and reads of 1, 9, 1, 2050, 4, 0, 1, 5, matching
-  H237–244 and F373–380. The earlier ledger reports persistence. R lacks a
+  H237–244 and F373–380. The original session reported persistence. R lacks a
   marked power-cycle boundary and a distinct second complete changed-state
   snapshot, so independent per-key pre/post-cycle comparison remains open.
 - **Stage 28 limits.** The SEN0592 timing ranges in the ledger span two series.

@@ -168,11 +168,15 @@ class DocsCheckTests(unittest.TestCase):
             "[ledger](prompts/PROGRESS.md#no-such-heading)\n"
             "[self](#architecture) [external](https://example.com/x.md)\n"
             "```text\n[ignored](missing-in-code-block.md)\n```\n"
-            "[wrong case](CLI-contract.md)\n", encoding="utf-8")
+            "[wrong case](CLI-contract.md)\n"
+            "[closed](prompts/followup/F4-write-verification-and-vendor-settlement.md)\n",
+            encoding="utf-8")
         with self.assertRaises(ValueError) as raised:
             checker.check_links(root)
         message = str(raised.exception)
-        self.assertIn("4 broken local link(s)", message)
+        self.assertIn("5 broken local link(s)", message)
+        self.assertIn("F4-write-verification-and-vendor-settlement.md "
+                      "(see docs/prompts/README.md#history for archived follow-ups)", message)
         self.assertIn("docs/ARCHITECTURE.md:10: missing local link CLI-contract.md", message)
         self.assertIn("docs/ARCHITECTURE.md:3: missing local link prompts/13-fieldcore-consumer.md (archived at "
                       + checker.ARCHIVE, message)

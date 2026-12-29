@@ -25,23 +25,24 @@ and documentation.
 ## Development checks
 
 Run the following commands from the repository root when changing the
-references, documentation, frame handling or probe. The offline checks use
-the Python standard library. `check_docs.py` validates the documentation
-and its local links.
+references, documentation, frame handling or probe. The commands below use
+the Python standard library. For the full verification including packaging,
+install [the CI dependencies](requirements-ci.txt) in a dedicated environment.
 
 ```sh
 python scripts/check_docs.py
 python -m unittest discover -s test -v
 python examples/python/sen059x_probe.py --self-test
 python scripts/fetch_originals.py --verify
+python scripts/generate_version.py check
 git diff --check
 ```
 
-For C++ changes, build and run the native CTest suite. For ESP32-S3 example
-changes, build with `pio run`. On Windows use the managed installation
-through `.\scripts\pio.cmd run`. The [verification guide](docs/verification.md)
-lists the commands for each target and the [build profiles](docs/versions.md)
-give the pinned tool versions.
+For C++ changes, run the native Release tests and fault campaign.
+The root `pio run` builds the read-only probe. For shared console
+changes build both Arduino profiles and the native ESP-IDF example.
+The [verification guide](docs/verification.md) lists per-target commands,
+including Windows toolchain isolation. Check the [pinned versions](docs/versions.md).
 
 For a version change, use `python scripts/generate_version.py set <version>`
 or edit `library.json` and run `python scripts/generate_version.py sync`.

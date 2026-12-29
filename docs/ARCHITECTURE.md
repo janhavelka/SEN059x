@@ -1,70 +1,29 @@
-# Doporučení pro repozitář `SEN059x`
+# Architektura SEN059x a správa sběrnice RS485
 
-## Jak FieldCore-node používá knihovny RS485
+## Přenosná knihovna
 
-Nejbližší vzor je SHZK-PT. Veřejné hlavičky má v `include/SHZK_PT/`,
-implementaci v `src/`, testy v `test/` a obsluhu UART v příkladech.
-VibWire-108 používá stejné členění. [SHZK-PT](https://github.com/janhavelka/SHZK-PT/tree/59d76c502a90bef8038ced2b72a2d50df98184e9) · [VibWire-108](https://github.com/janhavelka/VibWire-108/tree/b907e05f2e15bce9e4d9820903dc5a0d2d90dfd2)
+Veřejné rozhraní C++17 je v [include/SEN059x](../include/SEN059x/), implementace v [src](../src/). Knihovna sestavuje a ověřuje rámce Modbus RTU v paměti volajícího. Aplikace zajišťuje UART, řízení DE a /RE, čas, plánování a případné opakování požadavků.
 
-MotorControl-RS nabízí další příklad modelově specifických rámců RTU a
-oddělení komunikace od řízení zařízení. Názvy rodiny a explicitní volba
-varianty navazují na TMP11x. [MotorControl-RS](https://github.com/janhavelka/MotorControl-RS/tree/08a88ebb422d1a9f8df9c3036faabf82b3a0983e) · [TMP11x](https://github.com/janhavelka/TMP11x)
+Model `DeviceModel::SEN0591` nebo `DeviceModel::SEN0592` vyber podle označení čidla. Adresy měřicích registrů jsou společné. Model určuje mimo jiné povolené rozsahy vzdálenosti a konfigurace. [Mapa registrů](reference/protocol/registers.csv) · [Příklad v C++17](../README.md#c17-example)
 
-V profilu TunnelMonitor je SHZK-PT připnutá na `v3.0.0` a VibWire-108 na
-`v1.2.0`. Modul `ShzkDeviceModule` používá veřejnou hlavičku knihovny,
-sestaví požadavek do paměti transakce a při zpracování odpovědi předá
-parseru očekávanou adresu a počet registrů. Vlastník sběrnice ve firmwaru
-řídí UART, směr přenosu, timeout a pořadí dotazů. [Profily FieldCore-node](https://github.com/janhavelka/FieldCore-node/blob/c40ea8341edf8d665460b902cafefbe857a7f73f/config/build_profiles.json) · [ShzkDeviceModule](https://github.com/janhavelka/FieldCore-node/blob/c40ea8341edf8d665460b902cafefbe857a7f73f/src/rs485/ShzkDeviceModule.cpp) · [Transakce vlastníka sběrnice](https://github.com/janhavelka/FieldCore-node/blob/c40ea8341edf8d665460b902cafefbe857a7f73f/include/TunnelMonitor/rs485/Rs485OwnerTransaction.h)
+Pro každé čidlo udržuj samostatný stav.
 
-Výchozích 115200 Bd a 8N1 obou senzorů odpovídá formátu, který FieldCore-node
-přijímá. Jeho `rs485SerialFormatValid` podporuje také 9600, 19200, 38400 a
-57600 Bd. Z osmi rychlostí senzoru tedy 4800, 14400 a 76800 Bd vyžadují
-změnu na straně tohoto spotřebitele. [Kontrola formátu ve FieldCore-node](https://github.com/janhavelka/FieldCore-node/blob/c40ea8341edf8d665460b902cafefbe857a7f73f/include/TunnelMonitor/rs485/Rs485OwnerTransaction.h) · [Kódy rychlostí senzoru](reference/protocol/registers.csv)
+- `MeasurementCache` uchovává zvlášť poslední přijaté měření a poslední použitelnou hodnotu. Každé má vlastní čas dokončení.
+- `Configuration` sleduje hodnoty nastavení a důvěryhodnost adresy a přenosové rychlosti. Po možném odeslání zápisu je předchozí hodnota historická.
+- `DeviceHealth` sleduje komunikaci. Platná výjimka Modbus dokládá, že zařízení odpovědělo. `Stats` rozlišuje chyby pokusů, opakování a výsledky celých operací.
 
-Odkazy výše vedou na větev `rodtester`. Na výchozí větvi `main` je pro TX
-k dispozici 8 bajtů a příjem se ukončuje délkou nebo příponou. Větev
-`rodtester` má 21 bajtů pro TX a přidává režim RTU s rozlišením průkazné
-a nejednoznačné odpovědi. Samotná shoda osmi bajtů FC06 s požadavkem
-neodliší odpověď čidla od místního echa. Testovací přípravky pro FieldCore
-ověřují obě rozhraní a zvlášť sledují potvrzení zápisu a přečtenou hodnotu na
-novém spojení. [Rozhraní na main](https://github.com/janhavelka/FieldCore-node/blob/eccdbdcc0e9ce22beee4f54494c6c179a320d3aa/include/TunnelMonitor/rs485/Rs485OwnerTransaction.h) · [Přípravky pro FieldCore](fieldcore_handoff.md) · [Názvy veřejného API v archivu](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/CONVENTIONS.md)
+## Vlastník sběrnice v příkladech
 
-## Navržené softwarové oddělení
+[Scheduler](../examples/common/Scheduler.h) spravuje až čtyři vazby na zařízení. Na sběrnici může probíhat jen jedna výměna. Odpověď FC03 neobsahuje číslo počátečního registru, proto musí vlastník až do vyřízení odpovědi uchovat kontext požadavku. Čtení vzdálenosti spustí měření. Při volbě časového limitu počítej i s dobou měření a přenosu.
 
-```
-FieldCore-node / samostatný příklad
-  ├── SEN059x       sestavení dotazu, kontrola odpovědi, jednotky a profil modelu
-  └── RS485 owner   fronta dotazů, časování, UART a řízení DE/RE
-```
+[Exchange](../examples/common/Exchange.cpp) před vysíláním vyčká na klid linky, sleduje dokončení vysílání a ověřuje přijatou odpověď. Po ztrátě odpovědi vlastník nejprve vyřeší opožděné bajty. Pokud po ochranné lhůtě a ztišení linky zařadí danou adresu a rychlost do karantény, po dobu 1 s od tohoto okamžiku vyžaduje před dalším adresovaným požadavkem pomocné čtení s odlišnou délkou odpovědi. Hodnoty z pomocného čtení zahodí. Postup předpokládá zachování pořadí odpovědí a omezenou dobu zpoždění. [Časování a obnova](reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
-- Název projektu `SEN059x`, veřejná hlavička `<SEN059x/SEN059x.h>`, jmenný prostor `SEN059x`.
-- `DeviceModel::SEN0591` / `DeviceModel::SEN0592`, model explicitně z konfigurace.
-- Žádné hardcoded GPIO, `HardwareSerial`, Arduino, FreeRTOS nebo ESP-IDF funkce v core.
-- Podle vzoru SHZK-PT má aplikace předat knihovně buffer pro sestavení dotazu a po přijetí odpovědi předat bajty ke kontrole. Stejné rozhraní může použít samostatný příklad i sdílená sběrnice ve FieldCore-node.
-- Odpověď FC03 vrací data bez adresy čteného registru. U jednoho senzoru mají odpovědi na jedno slovo vzdálenosti, teploty a času echa stejný tvar. Aplikace musí uchovat kontext dotazu a po timeoutu vyřešit pozdní odpověď před dalším měřením.
-- Rozlišit dobu dokončení měření od doby přenosu rámce. Obsah `distance` publikovat jen při validním novém výsledku.
-- Velmi důležité pro čtyři jednotky: jedna UART/RS485 sběrnice má jednoho vlastníka a maximálně jeden aktivní dotaz. Všechny senzory na stejné lince musí mít unikátní adresy.
-- Žádné automatické skenování ve výchozím režimu, žádné implicitní zápisy konfigurace, žádné přepisování adres bez explicitního potvrzení uživatele.
-- Začít čtením čtyř měřicích registrů. Výsledek má odlišit timeout, chybu CRC, cizí adresu, neočekávanou odpověď, výjimku Modbus a neplatnou hodnotu. Po přidání zápisů ověřit povolený rozsah a potvrdit nové nastavení zpětným čtením.
-- Čtení teploty: výrobce dokumentuje `uint16_t` v 0,1 °C, ale nezveřejňuje kódování záporných hodnot. Než se zaimplementuje interpretace pro teploty pod nulou, testovat se senzorem při záporné teplotě.
+Shoda všech osmi bajtů FC06 s požadavkem sama neodliší odpověď čidla od místního echa. Konzole povolí jeden potvrzený zápis na izolované lince. Adresovaný zápis ověří samostatným čtením FC03 na cílové adrese a rychlosti. Po změně rychlosti čeká po potvrzení 100 ms. Po odeslání na `0xFF` musí obsluha hodnotu ověřit adresovaným čtením. [Postup obsluhy](operator-cli.md)
 
-Pro samostatné příklady lze porovnat čtyři knihovny Modbus uvedené v přehledu
-zdrojů. Ve FieldCore-node sestavuje přenosy vlastník sběrnice. Přenosná část
-knihovny SEN059x má připravit požadavek FC03/FC06 a ověřit odpověď i bez
-závislosti na konkrétním sériovém ovladači. [Porovnávané knihovny a licence](reference/source_links/ORIGINAL_SOURCES.md#supporting-references) · [Formát rámců](reference/protocol/Modbus_RTU_notes.md#frame-layout)
+## Integrace s FieldCore-node
 
-## Doporučené první unit testy
+Výchozí rychlost 115200 Bd a formát 8N1 vyhovují [kontrole v dané revizi rodtester](https://github.com/janhavelka/FieldCore-node/blob/c40ea8341edf8d665460b902cafefbe857a7f73f/include/TunnelMonitor/rs485/Rs485OwnerTransaction.h). Rychlosti 4800, 14400 a 76800 Bd by vyžadovaly úpravu na straně aplikace.
 
-- FC03 pro 0x0100, 0x0101, 0x0102, 0x010A
-- CRC správné, CRC chybné; chybné ID a chybné FC
-- Odpověď zkrácená, echo zápisu, exception, poškozená délka
-- Rozdílné mezní hodnoty SEN0591/SEN0592, zejména angle/range
-- Změna adresy / baudrate nesmí proběhnout implicitně ani při automatickém recovery
-- Opožděná odpověď po timeoutu nesmí být uznána jako výsledek jiného senzoru
-- Teplota a echo: správné jednotky a vyznačené nejasnosti
-- Aplikace s více senzory: sériový owner a periodická výměna podle time budgetu
+[Testovací přípravky](fieldcore_handoff.md) ověřují dvě konkrétní revize rozhraní vlastníka sběrnice. Varianta `main` ukončuje příjem podle délky nebo přípony. Varianta `rodtester` navíc předává údaje o hranicích rámce a původu odpovědi. V obou případech jde o simulovaný přenos. Připojení knihovny do výsledného firmwaru FieldCore-node zůstává otevřené.
 
-Toto je původní doporučená architektura. Knihovna ji dodržuje: přenosné jádro je v
-`include/SEN059x/` a `src/`, vlastník sběrnice a konzole v `examples/`. Žádný
-produktový profil FieldCore-node zatím SEN059x nepřipojuje. Fyzické ověření má
-zatím jen jeden SEN0592. [Aktuální stav](../README.md) · [Integrace s FieldCore](fieldcore_handoff.md)
+[Zkoušky na sběrnici](prompts/bench-shared-bus.md) proběhly až se třemi jednotkami SEN0592. [SEN0591](prompts/bench-sen0591.md) zatím nemá fyzické ověření.

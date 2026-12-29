@@ -30,10 +30,10 @@ document (not archived here) lists it as signed.
 [Family temperature types](source_links/ORIGINAL_SOURCES.md#dianyingpu-family-documents) · [DFRobot response examples](protocol/modbus_vectors.csv) · [SEN0591 Chinese manual](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m) · [SEN0592 Chinese manual](https://wiki.dfrobot.com.cn/SKU_SEN0592_Ultrasonic_Ranging_Sensor_5m)
 
 Neither model's manual lists a missing-echo or status word for distance or
-echo time. On one SEN0592 at range level 1, with a target at about 600 mm,
-real-time distance `0x0101` and echo time `0x010A` returned `0xFFFD` when
-no echo arrived inside the selected range level. Processed distance did
-not return it in that run (bench, 11 December 2026). On 14 December, the
+echo time. On 11 December 2026 one SEN0592 at range level 1, with a target
+at about 600 mm, returned `0xFFFD` in 4 of 8 real-time distance reads
+(`0x0101`) and 2 of 8 echo reads (`0x010A`). Its three processed distances
+were 611, 627 and 637 mm. On 14 December, the
 same unit at level 1 read an object at 417–421 mm. All 8 processed, 24
 real-time and 24 echo words were usable, with no status word. That
 in-range control is still unpaired. That afternoon it read 32 mm with an
@@ -157,15 +157,17 @@ on the beam angle but give no direction or magnitude for the change.
   baud verifies without the holdoff. Verify the new link by
   reading at the new settings. The SEN0591 acknowledgement rate and
   switching delay are unobserved. [SEN0591 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0591_Ultrasonic_Ranging_Sensor_3m) · [SEN0592 Chinese examples 4–6](https://wiki.dfrobot.com.cn/SKU_SEN0592_Ultrasonic_Ranging_Sensor_5m) · [Reference frames](protocol/modbus_vectors.csv) · [Community drivers](source_links/registry-survey.md) · [Owner holdoff](../../examples/common/Scheduler.h)
-- **Persistence and factory words.** DFRobot states neither whether written
-  settings survive a power cycle nor a factory switch threshold. On one
-  SEN0592, all eight changed settings survived a power cycle: address 5,
-  9600 baud, polarity 0, threshold 1234 mm, angle 2, UART unit 1, noise 3
-  and range 4. Its factory words were address 1, baud code 9, polarity 1,
-  threshold 2050 mm, angle 4, UART unit 0, noise 1 and range 5. The
-  threshold and the persistence result describe that unit only. SEN0591
-  persistence and factory threshold are unobserved. Read each unit's
-  settings before relying on them. [SEN0592 bench evidence](#sen0592-bench-evidence)
+- **Persistence and factory words.** DFRobot specifies neither power-cycle
+  persistence nor a factory switch threshold. The 11 December SEN0592
+  report described all eight changed settings as persistent. The log shows
+  address 5, 9600 baud, polarity 0, threshold 1234 mm, angle 2, UART unit 1,
+  noise 3 and range 4. It lacks a marked power cycle and a second complete
+  set of changed values for comparison. Restoration matched the initial
+  readings of address 1, baud code 9, polarity 1, threshold 2050 mm, angle 4,
+  UART unit 0, noise 1 and range 5. Later trials confirmed that two heads
+  kept their new addresses across a power cycle. Read each unit's settings
+  before relying on them. SEN0591 persistence and factory threshold remain
+  unobserved. [Log review](../prompts/bench-sen0591.md#commissioning-and-previous-bench-evidence) · [SEN0592 bench evidence](#sen0592-bench-evidence)
 - **Switch output.** Registers `0x0205` and `0x0206` specify polarity and
   a distance threshold in switch mode. The Chinese SEN0591 table resolves
   the duplicated lower bound in English. The 30 mm minimum switch threshold
@@ -181,10 +183,15 @@ on the beam angle but give no direction or magnitude for the change.
 
 ## SEN0592 bench evidence
 
+On 11 December 2026 one marked SEN0592 was connected to an ESP32-S3 board
+through a transceiver with DE and /RE tied together, initially at address 1
+and 115200 baud 8N1. A person stood about 0.4–0.7 m from the sensor.
+[Archived SEN0592 observations](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/followup/F1-sen0592-bench-remediation.md#inputs)
+
 The [12 December 2026 archive review](../prompts/bench-shared-bus.md#what-the-isolated-archive-shows)
 found that the later level-1 series on the isolated SEN0592 spanned
 608–622 mm with a median of 615 mm. The target distance was uncalibrated.
-The offline checks are in `C:/esp/build/sen059x-loop/f3-20261212-085205/`.
+
 On 14 December 2026 the same unit ran alone on its ESP32-S3 board, first
 on 5 V and then on a 12 V supply switched by a GPIO. After the switch to
 12 V that afternoon every distance read gave 32 or 33 mm, with echoes of
@@ -193,8 +200,9 @@ five power cycles, and the console reads at levels 1 and 5. Earlier that
 day it had read 417–421 mm. The bench owner later reported an object
 facing the sensor during those reads. After removing it, the bench owner
 joined a second SEN0592 to the bus and the switched rail. Five more power
-cycles then read both heads. Each head got 60 real-time and 60 processed
-reads per cycle. No head stayed on one word over a cycle's first 60
+cycles then read both heads. Each head got 60 real-time, 60 processed,
+20 echo, 5 temperature and 20 more real-time reads per cycle. The second
+head's reads started 55 s after switch-on. Neither head stayed on one word over a cycle's first 60
 real-time reads or read a short distance, and all 1650 replies were valid,
 with no status word. The scene, face and supply at the heads were not
 recorded.
@@ -213,12 +221,8 @@ reference accuracy and wire timing remain open.
 [14 December record](../prompts/bench-shared-bus.md#14-december-2026--isolated-sen0592) ·
 [Evening, two heads](../prompts/bench-shared-bus.md#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions)
 
-The SEN0592 observations in this guide come from one marked unit on
-11 December 2026. It was connected to an ESP32-S3 board through a
-transceiver with DE and /RE tied together, at address 1 and 115200 baud
-8N1, with a person about 0.4–0.7 m from the sensor. The progress ledger
-summarizes the results and what remains open. The archived remediation
-prompt lists each observation and the behaviour it changed. Raw logs, the
-campaign script and the raw-frame tool are archived outside the library in
-`C:/esp/build/sen059x-loop/hil-20261211/`. The SEN0591 needs its own run.
-[Bench results](../prompts/PROGRESS.md) · [Archived SEN0592 observations](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/followup/F1-sen0592-bench-remediation.md#inputs) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Remaining SEN0592 rows](../prompts/bench-shared-bus.md#physical-rows)
+On 15 December three SEN0592 heads answered at addresses 1, 2 and 3
+after a rail power cycle. The second head retained its new address 3.
+The [three-head record](../prompts/bench-shared-bus.md#15-december-2026--three-heads-m2-m3-and-faster-recovery)
+covers separate bindings, recovery and acoustic observations. The SEN0591
+needs its own run. [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Remaining SEN0592 rows](../prompts/bench-shared-bus.md#physical-rows)

@@ -59,7 +59,8 @@ disconnect any USB–RS485 adapter from the wire.
   Keep the archive unchanged. Adapt copies in the run's evidence directory and record their
   diffs. Build and flash each firmware with
   `pio run --project-dir <dir> -e <env> -t upload --upload-port <port>`
-  (`scripts\pio.cmd` on Windows). Reflash the console after the raw phases.
+  (see the [Windows toolchain setup](../../verification.md#arduino-esp32-s3)).
+  Reflash the console after the raw phases.
 - Remove SEN0592-only content from the copies before any TX: `MODEL = "SEN0592"`, the
   SEN0592 `FACTORY` words, thresholds 5000 and 2050, range-5 restores and the
   `config set range 5` preview check, the default port `COM18`, and the log path in `raw.py`
@@ -78,15 +79,15 @@ disconnect any USB–RS485 adapter from the wire.
 | ID | SEN0592 observation | Establish on the SEN0591 | Disposition |
 | --- | --- | --- | --- |
 | O1 | At range level 1 with a target at about 600 mm, `0x0101` and `0x010A` returned `0xFFFD`. `0x0100` did not. | Words from `0x0100`, `0x0101` and `0x010A` with no echo inside the level and with an in-range control. Any `0xFFFE`. | Run (item 5); needs a range write |
-| O2 | Baud ACK at the old rate. On 14 December, after changes from 115200, of single probes 2, 10, 20, 30 and 50 ms after the ACK's driver delivery, the first to answer was 50 ms at 4800, 30 ms at 9600 and 14400, 20 ms at 19200–57600 and 10 ms at 76800. Back to 115200: 10 ms, or 2 ms from 4800. | ACK origin and rate, the first tested offset that answers at each rate, and console readback after the 100 ms holdoff at each rate. | Run (items 7 and 8); needs baud writes |
+| O2 | Baud ACK at the old rate. On 14 December, after changes from 115200, of single probes 2, 10, 20, 30 and 50 ms after the ACK's driver delivery, the first to answer was 50 ms at 4800, 30 ms at 9600 and 14400, 20 ms at 19200–57600 and 10 ms at 76800. Back to 115200 the unit answered 4/4 at 10 ms. At 2 ms it answered 4/5 from 4800 and 0/21 from faster rates. | ACK origin and rate, the first tested offset that answers at each rate, and console readback after the 100 ms holdoff at each rate. | Run (items 7 and 8); needs baud writes |
 | O3 | FC03 to `0xFF` came back from the unicast address. FC06 to `0xFF` was acknowledged about 13 ms after TX from the pre-change unicast address. | Responder address and delay for each. | FC03 run (item 6). FC06 conditional on vendor-send permission (item 7) |
 | O4 | No exception frame. Undocumented register, count 0, FC01, FC04, FC2B and a bad CRC produced silence. | Reply or bounded silence for each probe. Console recovery after an absent address and a host-baud mismatch. | Run (items 5 and 6) |
 | O5 | FC03 blocks starting in `0x0200`–`0x021F` returned the requested register only in the first word. `0x0100`×3 and ×11 were coherent. | Each block word compared with singleton reads. | Run (item 6) |
-| O6 | Pyserial's default open restarted the board. The F1 opener keeps the boot ID and model. | Host-side and independent of the SKU. One reattach check. | Host-only (item 5) |
-| O7 | All eight changed settings survived a power cycle. Factory words: address 1, baud code 9, polarity 1, threshold 2050, angle 4, uart-unit 0, noise 1, range 5. | As-found words, and persistence of each authorized change. | As-found run (item 2). Persistence conditional on power-cycle permission (item 7). "Factory" only with provenance |
+| O6 | Pyserial's default open restarted the board. On that board the F1 opener retained the boot ID and model. | Host-side and independent of the SKU. One reattach check. | Host-only (item 5) |
+| O7 | The session reported eight retained settings. The [archive](../bench-sen0591.md#commissioning-and-previous-bench-evidence) lacks a full pre/post-cycle comparison. Initial words were address 1, baud code 9, polarity 1, threshold 2050, angle 4, uart-unit 0, noise 1, range 5. | As-found words, and persistence of each authorized change. | As-found run (item 2). Persistence conditional on power-cycle permission (item 7). "Factory" only with provenance |
 | O8 | Real-time about 19–115 ms and processed about 150–630 ms at levels 1–5. Settings reads 6–7 ms. FC06 ACK about 13 ms at 115200. | Time distributions per register and range level 1–4. | Run at the as-found level (item 5). Other levels conditional on range writes |
 | O9 | Once after a power cycle, a constant 41 mm with zero variance over 60 reads, echo 235 µs and a clear face. | Whether it occurs. | Conditional: record only if seen (item 5) |
-| O10 | A request 5–600 ms into a measurement was ignored or answered after the first reply. One sent 2–3 ms into a settings read or write suppressed both replies. One sent 20 ms after a request to an absent address was answered. No older reply followed a newer one in ten probes. | Reply order for each case, with both requests and every reply identified. | Run (item 6). Settings-write case conditional on write permission |
+| O10 | A request 5–600 ms into a measurement was ignored or answered after the first reply. One sent 2–3 ms into a settings read or write suppressed both replies. One sent 20 ms after a request to an absent address was answered. No reordering was identified in ten overlap records. One same-length reply is ambiguous. | Reply order for each case, with both requests and every reply identified. | Run (item 6). Settings-write case conditional on write permission |
 
 Supporting sources: the [Modbus notes](../../reference/protocol/Modbus_RTU_notes.md), the
 [hardware guide](../../reference/hardware.md) and the

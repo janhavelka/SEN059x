@@ -69,11 +69,11 @@ Each trace sends the seed FC03, one FC06 and the independent FC03. Extended addr
 From the repository root, run the following with a desktop C++17 compiler.
 
 ```sh
-cmake -S test/native -B .pio/sen059x-native -DCMAKE_BUILD_TYPE=Release
+cmake -S test/native -B .pio/sen059x-native -G Ninja -DCMAKE_BUILD_TYPE=Release
 cmake --build .pio/sen059x-native --config Release
 ctest --test-dir .pio/sen059x-native -C Release -R "^fieldcore_" --no-tests=error --output-on-failure
 ```
 
-At SEN059x revision `38f348e749445577bd9bafb43e1b723e4f4cb4f9`, all five FieldCore tests and all 23 native tests passed in a clean GCC 15.1.0 Release build. Separate checks against each pinned product's headers matched all six Disabled/Absent result shapes and rejected a false valid bit in every case. [Archived acceptance record](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/PROGRESS.md#phase-d-fieldcore-fixture-acceptance)
+At SEN059x revision `38f348e749445577bd9bafb43e1b723e4f4cb4f9`, the five FieldCore tests passed in a clean GCC 15.1.0 Release build. Separate checks against each pinned product's headers matched all six Disabled/Absent result shapes and rejected a false valid bit in every case. [Archived acceptance record](https://github.com/janhavelka/SEN059x/blob/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts/PROGRESS.md#phase-d-fieldcore-fixture-acceptance)
 
 For each of SEN0591 and SEN0592, physical frame closure, FC06 echo origin and device behavior after a failed drain still need a bench observation with the identified sensor and backend. [SEN0591 bench plan](prompts/followup/F2-sen0591-bench-parity.md) · [Wire-level SEN0592 rows](prompts/bench-shared-bus.md#physical-rows)

@@ -73,10 +73,10 @@ The addressed write uses FC06 and a separate FC03 at the intended endpoint.
 `settings` shows the observed word and its trust state. A lost or invalid
 readback can leave an earlier value historical. A valid readback with a
 different word reports `CONFIG_MISMATCH` and records the observed word.
-After a timeout the owner settles the bus by itself once its late-reply
-guard ends and the line is quiet. It sends an attribution marker before
-the next request to that endpoint. Inspect the terminal result and verify
-the current setting before attempting another write.
+After a transmitted request times out, wait for the wire to settle. If
+the owner quarantines the address and baud, addressed reuse within 1 s
+of settlement requires an attribution marker. Inspect the terminal result
+and verify the current setting before attempting another write.
 [Uncertain write and recovery](../../docs/operator-cli.md#recover-after-an-uncertain-write)
 
 The same sequence applies to each key below. Read with `config read <key>`,
@@ -97,9 +97,10 @@ confirmation. Use `help config set <key>` for decoded choices.
 Polarity and threshold describe switch mode. RS485 measurement units follow
 the measurement register. A baud change waits 100 ms after the
 acknowledgement before its readback at the new rate. One SEN0592
-acknowledged at the old rate and kept all eight settings through a power
-cycle. The SEN0591 acknowledgement rate and persistence, and physical
-output-mode effects on both SKUs, still need observations.
+acknowledged at the old rate. Two SEN0592 units retained assigned
+addresses across power cycles. Evidence for the other settings is limited.
+SEN0591 acknowledgement rate and persistence, and physical output-mode
+effects on both SKUs, still need observations.
 [Register tables and source notes](../../docs/reference/protocol/registers.csv) ·
 [Configuration observations](../../docs/reference/measurement-and-configuration.md#configuration-on-the-rs485-models)
 

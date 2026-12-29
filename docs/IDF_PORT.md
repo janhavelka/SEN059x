@@ -29,16 +29,20 @@ reserves the first second for sensor startup and requires explicit SKU
 selection. The adapter owns the UART2 FIFO and samples its receiver state,
 sticky error flags and TX shifter. An ordinary buffered read provides no
 per-byte timestamps or proof that a matching FC06 came from the device.
-A timed-out transfer keeps the bus reserved for a late-reply guard. A
-qualified late frame settles it earlier. Otherwise the bus settles after the
-guard on a quiet line, and the next request to that endpoint first sends an
-attribution marker. A partial send settles the same way. Before every
-transmission the owner also discards unsolicited bytes and waits for a
-quiet line within that request's deadline. Only a TX drain that never
-completes keeps the bus unavailable. [Hardware ratings](reference/hardware.md) ·
+After a transmitted request times out, a qualified late reply can settle a
+fully sent request early. Otherwise the owner waits for drain, the guard
+and an idle line. Addressed reuse of a quarantined endpoint requires an
+attribution marker for 1 s from settlement. A partial send also needs
+settlement. Before each transmission the owner discards unsolicited bytes
+and waits for a quiet line within the deadline. A stuck transmitter or
+continuous RX can prevent progress. [Hardware ratings](reference/hardware.md) ·
 [Late-reply guard and marker](reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
 ## Build the package consumers
+
+Finish any builds or tests that write into the checkout before packing.
+Compote can pick up transient files if they disappear between directory
+scans. Verify the archive before installation.
 
 From the repository root, prepare a new or empty project directory with
 `python scripts/check_package.py --prepare-idf .pio/idf-consumer`. This command
@@ -48,7 +52,7 @@ run the following commands in an ESP-IDF 5.5.5 shell that also has PlatformIO
 and PyYAML available. On Windows use `scripts/pio.cmd` for the managed PlatformIO.
 
 ```sh
-mkdir -p .pio
+mkdir -p .pio/idf-pack
 pio pkg pack . --output .pio/sen059x-pio.tar.gz
 compote component pack --name sen059x --project-dir . --dest-dir .pio/idf-pack
 python scripts/check_package.py --archive .pio/sen059x-pio.tar.gz --prepare-idf .pio/pio-consumer

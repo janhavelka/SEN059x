@@ -11,7 +11,7 @@
 | Distributor discrepancies, package searches and third-party sensor implementations | [Registry survey](source_links/registry-survey.md) |
 
 For the Czech introduction, see [Český průvodce](SEN059x_reference.md).
-For application ownership and the proposed library interface, see the
+For application responsibilities and the public library interface, see the
 [FieldCore-node integration notes](../ARCHITECTURE.md).
 
 ## Manufacturer cross-check
@@ -37,11 +37,12 @@ contains 30 originals, including three Modbus Organization PDFs. [Source invento
 | How much time should a host allow? | The SEN0591 per-level figures and general maxima differ. The DFRobot single-packet table also differs from the wire time for a frame of known length. The Arduino demo adds polling sleeps of its own. [Range-level times](measurement-and-configuration.md#response-times-and-range-levels) · [Frame times and sketch delays](protocol/Modbus_RTU_notes.md#wire-time-and-measurement-time) |
 
 The reviewed documents leave the no-echo return value, subzero temperature
-encoding, write persistence and baud-change acknowledgement speed open. A
-capture for the specific unit or a further manufacturer specification is needed
-before treating any of these as a device contract. One SEN0592 bench run has
-recorded the no-echo word, persistence and acknowledgement rate for that unit.
-The SEN0591 remains open. [Measurement and configuration](measurement-and-configuration.md) · [SEN0592 bench evidence](measurement-and-configuration.md#sen0592-bench-evidence)
+encoding, write persistence and baud-change acknowledgement speed open.
+On the bench one SEN0592 returned `0xFFFD` at range level 1 and acknowledged
+a baud change at the old rate. Two SEN0592 heads retained their assigned
+addresses across a power cycle. A controlled empty-field comparison,
+independent power-cycle checks for every setting and SEN0591 observations
+remain open. [Measurement and configuration](measurement-and-configuration.md) · [SEN0592 bench evidence](measurement-and-configuration.md#sen0592-bench-evidence)
 
 ## Offline use
 

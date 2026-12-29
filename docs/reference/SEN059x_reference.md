@@ -19,7 +19,7 @@ Pro první připojení jsou k dispozici [USB–RS485 sonda](../../examples/pytho
 a [příklad pro ESP32-S3](../../examples/platformio-esp32/README.md). Při práci s
 více senzory přiděl každému vlastní adresu a nech jednu aplikaci řídit pořadí
 dotazů, směr přenosu a timeout. Před opakováním dotazu musí aplikace vyřešit
-případnou opožděnou odpověď. [Návrh pro FieldCore-node](../ARCHITECTURE.md)
+případnou opožděnou odpověď. [Správa sběrnice](../ARCHITECTURE.md) · [Testy rozhraní FieldCore-node](../fieldcore_handoff.md)
 
 [Původní český přehled v PDF](SEN059x_reference.pdf) zachycuje stav při předání
 podkladů. Aktuální hodnoty jsou v tematických odkazech výše. Kontrolu

@@ -4,10 +4,13 @@ SEN059x is a portable C++17 library for the DFRobot SEN0591 and SEN0592
 RS485 ultrasonic distance sensors. It builds and validates Modbus RTU frames,
 decodes four measurements and eight settings, and keeps per-device observations.
 The Arduino and native ESP-IDF examples add a bus owner and an interactive
-console for bring-up and commissioning.
+console for bring-up and commissioning. The consoles, read-only probes and
+Python tools run from a source checkout. Both package archives contain the
+portable library.
 
 [Read a sensor](#first-sensor-read) · [Install the library](#install-the-library) ·
-[Integrate with your firmware](#c17-example) · [Changelog](CHANGELOG.md)
+[Integrate with your firmware](#c17-example) · [Build and verify](#build-and-verify) ·
+[Changelog](CHANGELOG.md)
 
 ## First sensor read
 
@@ -57,9 +60,9 @@ traffic. Use `help` for the grouped command list.
 
 From the checkout, a host script can run the same read over the **board console
 port**. Close the board monitor before starting the live runner and substitute
-the board's port for `COM7`. The script opens the port with DTR and RTS low,
-so attaching does not reset the board. The offline replay uses captured
-dispatcher records and needs no board or pySerial.
+the board's port for `COM7`. The client sets DTR and RTS low before opening the
+port to avoid a reset. Reset behavior depends on the board and USB driver.
+The offline replay uses a dispatcher fixture and needs no board or pySerial.
 
 ```sh
 python examples/python/sen059x_console.py --replay test/fixtures/console-smoke.txt
@@ -109,15 +112,19 @@ addressed read. It reports any qualified FC06 echo as a diagnostic only.
 Switch polarity and threshold describe switch mode, and `uart-unit` applies to
 automatic or controlled UART output. Modbus measurement units stay fixed.
 
-Physical evidence so far comes from one SEN0592, alone on its bus on
-11 and 14 December 2026. On the evening of 14 December a second SEN0592
-shared its bus, and on 15 December a third. Results from three units do not
-establish the behaviour of other units, firmware or the SEN0591.
+## Bench evidence
 
-| Model | Observed on the bench | Still open |
-| --- | --- | --- |
-| SEN0592 | All four measurements and all eight settings read. All eight settings written, verified by addressed readback and restored. A baud write was acknowledged at the old rate. After changes from 115200, of single probes at 2, 10, 20, 30 and 50 ms after the acknowledgement, the first to answer was at 50 ms (4800 baud), 30 ms (9600–14400), 20 ms (19200–57600) or 10 ms (76800). All eight changed settings survived a power cycle. Real-time distance and echo time returned `0xFFFD` when no echo arrived, which the library reports as `NoTarget`. Measurement blocks returned ordered words. Configuration blocks did not, so the library refuses them for SEN0592. No Modbus exception frame was sent. Vendor threshold and address sends to `0xFF` took effect and were acknowledged from the unit's previous unicast address. After each switch-on the receiver got a `0x00` byte, and about 554 ms after switch-on the unsolicited ASCII string `V1.0.13_A21_R4`. Up to three heads on one bus, scheduled through one owner, kept every reply on its own binding. They recovered from supply interruptions, and one head recovered from a pulled data pair while its peers kept answering. A head lying face down read 29–70 mm, not `NoTarget`. | Measured reference distance, subzero temperature, wire-level direction timing, physical switch and UART outputs, the sampling time of block words, a repeat of the no-target capture through the console, acoustic interaction in a controlled scene |
-| SEN0591 | Not yet tested on a bench | Every observation above, including the ACK rate, block reads, status words, exception behaviour and persistence |
+- **SEN0592** — One isolated unit returned all four measurements and all
+  eight settings. Each setting was written, read back and restored. It
+  acknowledged baud changes at the old rate. At range level 1 it returned
+  `0xFFFD` for real-time distance and echo. Only those two SEN0592 readings
+  map that word to `NoTarget`. A controlled no-target console run is pending.
+- **Shared bus** — Up to three SEN0592 units were tested together. Two
+  retained their assigned addresses across power cycles. The earlier report
+  of all eight changed settings persisting lacks a complete before-and-after
+  capture. No calibrated distance accuracy or acoustic spacing was established.
+- **SEN0591** — The implementation follows the published tables and has
+  offline tests. All physical observations remain open.
 
 [Register map and source tables](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/measurement-and-configuration.md) ·
 [Bench results and status](https://github.com/janhavelka/SEN059x/blob/main/docs/prompts/PROGRESS.md) ·
@@ -236,95 +243,62 @@ omits the register number. The bus owner associates each reply with its
 request and handles late replies after a timeout. Allow for the selected
 measurement’s response time as well as transmission. [RTU timing](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/protocol/Modbus_RTU_notes.md#wire-time-and-measurement-time)
 
-After a request ends without an attributable reply, the example owner holds
-the wire for a late-reply guard and then settles it on a quiet line. Before
-the next request to the same address and baud it sends one attribution
-marker read, whose words it discards. Without the marker's reply, that
-endpoint stays quarantined until 1 s after its last failure. Other
-addresses proceed after the guard. Before every transmission, including a
-marker, the owner also discards unsolicited bytes and waits for one RTU frame
-gap of silence within that request's deadline. A silent timeout therefore
-needs no controller restart.
+If a transmitted request ends without a qualified reply, the example owner
+reserves the wire for late traffic. A matching, independently framed late
+reply can settle a fully sent request without updating the cache. Otherwise
+the owner waits for TX drain, the guard and a quiet line. Other endpoints
+can then proceed.
+
+For 1 s after guard settlement the affected address and baud are quarantined.
+An addressed request during that interval first needs a marker read with a
+distinct reply length. Its words are discarded. If no distinct length remains,
+the request fails without TX. Expiry removes the marker requirement. Recovery
+assumes ordered replies and a bounded delay. Before each transmission the
+owner discards unsolicited bytes and requires an RTU frame gap of silence.
 [Late-reply guard and marker](https://github.com/janhavelka/SEN059x/blob/main/docs/reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
-The portable core builds FC03 requests and validates replies using caller-owned
-buffers. It returns raw register words and preserves validated Modbus exception
-codes. For a measurement, retain the `MeasurementRequest` from `buildMeasurementRead`
-and pass it to `decodeMeasurementResponse` with the owner's completion time and
-validity flag. A validated reading retains its raw word and quality even when
-its engineering value is unavailable.
+### State to keep per device
 
-For per-device history, give each binding its own `MeasurementCache`. Call
-`bind` with the selected model and address, then retain the `SampleRequest` from
-`buildRead` until the owner can call `complete` with the reply or `discard` on
-timeout. Use `snapshot(kind, nowMs, maxAgeMs)` to inspect the latest raw word
-and last usable value without bus traffic. Each keeps its own completion time.
-A usable observation with a known age equal to the limit is fresh. A successful rebind clears all four
-register histories and retires the previous request.
+- [MeasurementCache](include/SEN059x/MeasurementCache.h) retains the latest
+  raw and usable observations separately. Keep the token until completion or
+  discard. Rebinding clears the histories.
+- [DeviceHealth](include/SEN059x/DeviceHealth.h) counts each transmitted
+  addressed attempt. A validated exception or an out-of-range word still
+  demonstrates communication. By default five consecutive failures set
+  `OFFLINE` and one validated reply restores `READY`.
+- [Configuration](include/SEN059x/Configuration.h) records settings and
+  endpoint trust. Call `recordTx` when a write may have gone out. The previous
+  word becomes historical and an address or baud write clears endpoint trust.
+  Local echo can look like an FC06 acknowledgement. Qualify its origin and
+  use a separate addressed FC03 to verify the value at the intended endpoint.
+  Call `interrupt` on a known power interruption and read the settings again.
 
-Give each binding a `DeviceHealth` and call `beginAttempt` for each addressed
-attempt actually sent. Retain the token with the request. Report a validated
-device reply with `recordReply`, including an addressed exception or an
-out-of-range word. Report one terminal communication failure for the attempt
-with `recordFailure`. Foreign bytes leave the attempt open until a qualified
-reply or the owner's deadline. With the default `offlineThreshold` of five,
-the fifth consecutive failure sets `OFFLINE`. One validated reply restores
-`READY`. Rebind the health, measurement cache and configuration records
-together when the owner selects a new binding. [Device health API](include/SEN059x/DeviceHealth.h)
+Rebind these records together. Keep [Stats](include/SEN059x/Stats.h) for the
+endpoint or bus and reporting interval you choose. Count each attempt error
+and transmitted retry, then record the logical operation once.
 
-Keep a separate `Stats` for the endpoint or bus and interval you want to report.
-Call `recordAttemptError` with the underlying error on each failed attempt,
-`recordRetry` when an extra attempt is sent and `recordOperation` once with
-the final logical result. A timeout followed by a successful retry counts as
-one timeout, one retry and one successful operation. An addressed exception
-counts as a device reply and an attempt error, and a terminal exception counts
-as a failed operation. [Owner statistics](include/SEN059x/Stats.h)
-
-Use `buildSettingRead` and `decodeSettingResponse` to read any configuration word.
-The result keeps the original word and reports whether the model documents it.
-`settingDescriptor` gives the register's unit, bounds, output mode and factory
-word when specified. `buildWriteSingleRegister` checks the supplied unit and
-word before encoding. Use `valueToBaud` to convert bits per second to a baud
-code. The separate `buildVendorBroadcastWrite` requires the explicit
-`DFRobotIsolated` policy and emits a send-only frame to `0xFF`.
-
-For commissioning, keep one `Configuration` per physical binding. Use
-`buildRead` and `completeRead` to record an observed word, its endpoint and
-the owner's completion time. `buildWrite` prepares a checked FC06. Call
-`recordTx` as soon as transmission becomes possible. From then on,
-`snapshot(setting)` marks the previous word as historical. An address or
-baud write also clears endpoint trust. Record the ACK or its loss, then use
-`buildVerification` for an independent FC03 and supply the actual address and
-bit rate to `completeRead`. The operation retains the requested word, ACK
-evidence, readback and cleanup result. After a vendor send, an explicit
-`buildRead` can refresh the observation while preserving the local TX result.
-Call `interrupt` on a known power interruption and read again to establish
-current values. [Commissioning API](include/SEN059x/Configuration.h)
-
-An addressed FC06 reply must echo the requested register and value. Local
-transmit echo can pass the same byte checks. The bus owner qualifies the origin
-of the reply, and a separate addressed readback can establish the setting.
-The portable library owns frame validation and typed observations. The line
-owner supplies UART, DE/RE timing, frame boundaries, deadlines and one
-outstanding exchange per bus. The enclosing firmware selects bindings,
-measurement schedules, retry and recovery policy, and health and telemetry
-rules. The source-pinned FieldCore-node fixtures exercise main's
-fixed-length completion and rodtester's qualified RTU completion. They use
-scripted wire evidence. Product firmware linkage, physical frame closure
-and FC06 origin remain open for both SKUs.
+The application owns the UART, DE/RE timing, frame boundaries, deadlines,
+scheduling and retries. The FieldCore-node fixtures exercise two pinned owner
+contracts with scripted inputs. Product linkage and physical timing remain open.
 [FieldCore integration example and fixture limits](https://github.com/janhavelka/SEN059x/blob/main/docs/fieldcore_handoff.md) ·
 [RS485 ownership](https://github.com/janhavelka/SEN059x/blob/main/docs/ARCHITECTURE.md)
 
 ## Build and verify
 
-Run the offline checks and generate the C++ reference from the checkout.
+From the checkout, use a dedicated Python environment, CMake, Ninja, a
+C++17 compiler and Doxygen. These checks do not access a board.
 
 ```sh
+python -m pip install -r requirements-ci.txt
 python scripts/check_docs.py
 python -m unittest discover -s test -v
 python examples/python/sen059x_probe.py --self-test
 python scripts/fetch_originals.py --verify
 python scripts/generate_version.py check
+cmake -S test/native -B .pio/sen059x-native -G Ninja -DCMAKE_BUILD_TYPE=Release
+cmake --build .pio/sen059x-native --config Release
+ctest --test-dir .pio/sen059x-native -C Release --no-tests=error --output-on-failure
+python test/native/run_fault_campaign.py --build-dir .pio/sen059x-native
 doxygen Doxyfile
 ```
 

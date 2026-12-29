@@ -32,7 +32,10 @@ specifications allow up to 1000 ms for power-on. [Device ratings and wire colors
 
 ## Build and open the console
 
-From the repository root with PlatformIO Core 6.2.0, build for the ESP32-S3-DevKitC-1.
+Follow the [toolchain setup](../../docs/verification.md#arduino-esp32-s3)
+before listing packages or building. Use separate Core and package directories
+for each profile. From the repository root with PlatformIO Core 6.2.0, build
+for the ESP32-S3-DevKitC-1.
 
 ```sh
 pio --version
@@ -69,8 +72,8 @@ If the firmware was built with USB CDC on boot, use the board's native USB conne
 and its CDC port instead. Exit the monitor with Ctrl+C before another upload.
 `ver` displays the compiled framework version, target and board. A machine client
 can use `@1 session bench_A` to get the same identity and the current endpoint.
-The host runner opens the port with DTR and RTS low, so attaching does not reset
-the board.
+The host runner sets DTR and RTS low before opening the port to avoid a reset.
+Actual reset behavior depends on the board and USB driver.
 [Grouped operator commands](../../docs/operator-cli.md) · [Host runner](../python/README.md)
 
 ## Measurements and settings
@@ -143,17 +146,17 @@ Switch polarity and threshold describe switch mode. `uart-unit` describes automa
 controlled UART output. Typed RS485 readings keep the units of their measurement
 registers. Readback establishes the register value. A baud change waits 100 ms after
 the acknowledgement before its readback at the new rate. One SEN0592 acknowledged at
-the old rate, ignored the new rate for up to about 30 ms and kept all eight settings
-through a power cycle. Physical mode effects need separate observations, and the
+the old rate. In single-probe trials from 115200 baud its first response at
+4800 baud came at the 50 ms delay. This is a sampled result on that unit.
+Physical mode effects need separate observations, and the
 SEN0591 acknowledgement rate and persistence are unobserved. Use
 `help config set <key>` for SKU-specific limits.
 [Configuration observations](../../docs/reference/measurement-and-configuration.md#configuration-on-the-rs485-models)
 
 If a write times out, use `result` and `settings` to inspect the result and previous
 value. A complete send with a lost acknowledgement can leave the effect uncertain and
-the previous value historical. The owner settles the bus after its late-reply guard
-and sends an attribution marker before the next request to that endpoint. `status`
-shows both while they are pending. Then use `config read <key>` at the intended
+the previous value historical. Inspect the guard and quarantine in
+`status`. Once the wire settles, use `config read <key>` at the intended
 addressed endpoint before deciding whether to reissue the write.
 [Uncertain write and recovery](../../docs/operator-cli.md#recover-after-an-uncertain-write)
 
@@ -221,19 +224,17 @@ unobserved. Physical direction timing and echo behavior still require a fixture 
 A request that ends without an attributable reply retires the wire. During the
 late-reply guard, a retired full request can settle on a separately observed, complete
 device reply. Recovery discards that reply. Other bytes are discarded and counted. After
-the guard the wire settles on one RTU frame gap of silence with an empty FIFO. Before the
-next request to the same address and baud, the owner sends one attribution marker and
-discards its words. The quarantine expires 1 s after the last failure at that
-endpoint. Before every transmission it also discards unsolicited RX and waits for one
-frame gap of silence within that request's deadline. A partial send or lost reply
-therefore needs no controller restart. `status` shows the guard end and any pending
-marker, and `stats` counts discarded bytes, settlements and markers.
+the guard the wire settles on one RTU frame gap of silence with an empty FIFO. For
+1 s from guard settlement, addressed requests to the quarantined address and baud
+need a successful attribution marker with a distinct reply length. Its words are
+discarded. After expiry the marker is unnecessary. Before every transmission the
+owner discards unsolicited RX and waits for one frame gap of silence within the
+deadline. `status` shows the guard and quarantine. `stats` counts discarded bytes,
+settlements and markers.
 
-Only a TX drain that never completes, a transmitter fault rather than a silent
-timeout, keeps the bus unavailable. In that case stop the controller, isolate and
-power-cycle the sensor, then reconnect the settled link and repeat the startup
-procedure. The adapter has no independent input to confirm a remote reset, so it
-declines the immediate isolated recovery path. Use addressed readback to establish any
-setting affected by an interrupted write.
+If the transmitter never drains or the receiver stays busy, inspect `drv`, the UART
+and the wiring. The adapter cannot confirm isolation or a remote reset. It declines
+the immediate isolated recovery path. After restoring the link, use addressed
+readback to establish any setting affected by an interrupted write.
 [Late-reply guard and marker](../../docs/reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus) ·
 [Recovery commands](../../docs/operator-cli.md#recover-after-an-uncertain-write)

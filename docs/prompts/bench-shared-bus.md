@@ -1,6 +1,6 @@
 # F3 — Shared-bus bench record, 12, 14 and 15 December 2026
 
-**Two SEN0592 heads on one bus.** The 12 December preflight was offline.
+**Up to three SEN0592 heads on one bus.** The 12 December preflight was offline.
 On 14 December one SEN0592 was first tested alone. S2's in-range control
 passed. In the afternoon it read 32–33 mm; the bench owner later
 reported an object facing it. In the evening, with the object removed, a
@@ -22,32 +22,11 @@ analyser, calibrated reference or separate supply was used.
 
 ## Fixture and read-only preflight
 
-The handoff, checkout and evidence directories contain no current installation
-record. Python 3.12.10 and pySerial 3.5 listed ten ports with
-`python -m serial.tools.list_ports -v`. COM18 was among them. One isolated
-SEN0592 used that port on 11 December. Neither the port name nor an addressed
-response identifies a head today.
-
-| Required before use | As found on 12 December |
-| --- | --- |
-| Head count, markings, unit IDs, assigned and original addresses, baud and 8N1 | Unknown for both SKUs. No evidence of unique endpoints or a common rate. |
-| Supply measured at each head | Unknown. Verify 3.3–12 V for SEN0591 and 3.3–24 V for SEN0592. |
-| Trunk and stub lengths, two end terminations, bias, common reference | Unknown. Record the layout and actual components. |
-| Sole master, board, transceiver, DE and /RE wiring, echo suppression | Unverified. Check the receiver is disabled during TX before using the board adapter. |
-| Targets, emitter positions, reference calibration and uncertainty | Unavailable. No distance or acoustic comparison. |
-| Analyser model, sample rate, resolution and trace channels | Unknown. No TX, DE, RX or independent A/B receiver capture. |
-| Permission for isolated address assignment, isolated range change and restoration, power cycles | None established. The shared bus stays read-only. |
-
-After confirming the [installation](../reference/hardware.md#wiring), wait at
-least 1 s from power-up. On one isolated head at a time, select the marked
-model and actual host rate and address in the [console](../operator-cli.md).
-Use `config read address`, `config read baud` and `read realtime` in order.
-Stop on an unknown or mismatched endpoint. Any required address assignment
-needs separate authorization, an isolated as-found record, preview, one
-confirmation and independent addressed verification. Record both endpoints.
-Join only unique standard addresses at the same rate. Repeat a read per head
-on the trunk. At the end read each head's address and baud again and compare
-them with the recorded state. Keep one master throughout.
+The 12 December preflight was offline. The port list could not identify the
+fixture. The [original preflight checklist](https://github.com/janhavelka/SEN059x/blob/71e74db138f776532406021980389579f1801feb/docs/prompts/bench-shared-bus.md#fixture-and-read-only-preflight)
+records what was missing before the later sessions. For current setup, see
+[wiring](../reference/hardware.md#wiring) and the [operator guide](../operator-cli.md).
+The [physical rows](#physical-rows) list the remaining evidence gaps.
 
 ## External application and evidence
 
@@ -57,7 +36,7 @@ PlatformIO Core 6.2.0, Espressif 32 8.0.0, Arduino 3.3.12 on IDF 5.5.5,
 4 MB flash, USB CDC, TX16, DE17 and RX18. These pins are build choices.
 The [board adapter](../../examples/01_basic_bringup_cli/src/ArduinoBus.h)
 assumes a point-to-point transceiver with its receiver disabled during TX.
-It cannot confirm physical isolation. Its multidrop use remains untested.
+It cannot confirm physical isolation. The later sessions below used a shared bus.
 
 | Build | Source identity | Firmware SHA-256 prefix |
 | --- | --- | --- |
@@ -72,29 +51,13 @@ Use the run's `core/` as `PLATFORMIO_CORE_DIR` and separate
 
 ### Operating limits
 
-- The console's `useaddr` replaces slot 0. For M1 and M2 use the external
-  application with one [scheduler](../../examples/common/Scheduler.h).
-  It starts idle and requires **115200 baud 8N1**. Use only a matching
-  fixture. Send LF-terminated ASCII `add SEN0592 <address>` or
-  `add SEN0591 <address>` for each of two to four identified heads. Match
-  every `BOUND` line to the inventory. Put the M2 test head in slot 0.
-- The first `round` or `peers` locks the bindings. Each `round` polls all
-  heads once in slot order. Successive polls per head rotate through
-  real-time distance, temperature, address, processed
-  distance and baud. Each new ticket follows settlement and gets the owner's
-  read and marker budgets plus 5 ms scheduling margin. No automatic retry.
-  Wait for `DONE` before another command. Reject incomplete or overflowed
-  records. Keep the setup log with each run.
-- Run separate trials for the data pair and the authorized supply interruption.
-  Record intervention times independently. Run one `round` during the loss.
-  After slot 0 times out and settles with `quarantine=1`, use only `peers`
-  until reconnection. After restoring power, keep polling peers for at least
-  1 s before addressing slot 0. Resume with `round` while the quarantine is
-  live (less than `LATE_REPLY_HORIZON_US` after the last failure on the owner
-  clock, 1 s since 15 December and 10 s before). Check the marker
-  TX and reply before crediting recovery. Two more silent full rounds can
-  exhaust both remaining marker lengths. If quarantine expires or no marker
-  was sent, record the gap and leave marker recovery unverified.
+- The console's `useaddr` replaces slot 0. The external application used one
+  [scheduler](../../examples/common/Scheduler.h) with separate bindings at
+  115200 baud 8N1. The initial `round` and `peers` commands locked the
+  bindings. Subsequent sessions used the builds identified in each record.
+- Check marker TX and its reply before crediting recovery. The initial
+  quarantine horizon was 10 s. It changed to 1 s on 15 December, measured
+  from settlement. A request after expiry can succeed without a marker.
   [Guard and marker rules](../reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 - The 12 December app buffers each command's output until its `DONE`. Times are foreground
   `esp_timer_get_time()` readings in 1 µs units. Cache ages use 1 ms ticks.
@@ -305,8 +268,8 @@ freed for a third head, without disconnecting head A. Under the new
 - Afterwards all eight of head A's words still matched its as-found snapshot. Head B's eight
   words at address 3 are stored as its new snapshot.
 
-Persistence was not tested separately, because head A had already shown it on the same model
-and firmware. The next power cycle of the rail will confirm it. Logs are in `logs4/`.
+The [15 December inventory](#15-december-2026--three-heads-m2-m3-and-faster-recovery)
+confirmed address 3 after a rail power cycle. The assignment logs are in `logs4/`.
 
 ## 15 December 2026 — three heads, M2, M3 and faster recovery
 
@@ -318,9 +281,8 @@ recovery timing below. Logs are in `logs5/`. Slots: 0 = head C (1), 1 = head A (
 
 | Step | Result |
 | --- | --- |
-| Inventory | After one rail power cycle, addresses 1, 2 and 3 each returned their own address and baud code 9 in 8 of 8 reads. Address 4 was silent. Head B therefore kept address 3 across a power cycle. Head C's eight setting words equal heads A and B's. The power-up listen held 16 bytes whose printable part was `.13_A21_R4`, consistent with three overlapping boot strings. |
+| Inventory | After one rail power cycle, addresses 1, 2 and 3 each returned their own address and baud code 9 in 8 of 8 reads. Address 4 was silent. Head B therefore kept address 3 across a power cycle. Head C's non-address settings matched those of A and B. The power-up listen held 16 bytes whose printable part was `.13_A21_R4`, consistent with three overlapping boot strings. |
 | First M2 window, 11:36–11:40 | 1674 requests including setup, all `OK`. The bench owner was away from the fixture, so nothing was unplugged. |
-| Second window | `round 1200` was rejected before any request: `bench3` caps one command at 1000 rounds. |
 | M2, 14 December timing, 11:41–11:51 | 3600 requests. Heads A and C: all `OK`. The bench owner pulled head B's A wire briefly, then B, then both. Two outages followed, 11:43:26–11:43:41 and 11:43:43–11:43:58. Each began with a `TIMEOUT`. A 9-byte and an 11-byte marker went unanswered within about 2.1 s, and then requests to head B ended `LINK_LOST` "Endpoint attribution unresolved" with no TX until the 10 s horizon expired. The first request after it succeeded. The brief A-wire pull left no failure, so whether one open wire breaks the link is not established. No byte was discarded and no reply was misattributed. |
 | M3 | Heads A and B side by side about 2 cm apart, facing a wall the bench owner placed at about 66 cm (no tape reference). Head C lay face down on the table. 1530 requests, all `OK`. Details below. |
 | Owner timing | The bench owner judged about 14 s of recovery too slow and asked for standard timing in the style of FieldCore-node. The late-reply guard became `RETIRED_GUARD_US` (20 ms) plus the reply time and one closure, instead of the whole device maximum again. `LATE_REPLY_HORIZON_US` became 1 s instead of 10 s. A later review added that a request ending before the device maximum has passed after its TX drain (cancel, reset, short deadline) keeps the guard until it has. A timeout that has waited out the device maximum is unchanged by that. [Modbus notes](../reference/protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus) |
@@ -338,8 +300,9 @@ M3 readings:
   was at the fixture, and head C's readings moved between 29 and 70 mm, so the scene was not
   static. A shift at a 1000 ms interval is unlikely to be acoustic, so its cause stays open.
 - **Face down.** Head C read 29–70 mm real-time, 32–70 mm processed and 166–184 µs echo.
-  All replies were `Usable`, with no `0xFFFD` or `0xFFFE`. A blocked face reads as a short
-  distance, not as no target.
+  No `0xFFFD` or `0xFFFE` was seen in this trial. The 29 mm reading falls
+  below the 30 mm SEN0592 rating. The [decoder](../../src/Measurements.cpp)
+  classifies that raw distance as `OutOfProfile` even with a valid frame.
 - **Reference.** Both wall readings lie within about 1 cm of the bench owner's estimate.
   Without a tape reference this is not an S1 result.
 
@@ -362,16 +325,16 @@ closed on 15 December 2026 under this decision.
 | S3 | Not planned without an analyser. | The wire times of the power-up and switch-off bytes stay open. |
 | S4 | Closed on 14 December. | No recurrence with the object removed. |
 
-Power-up bytes from a head can corrupt a peer's exchange, which the owner handles as an
-ordinary failure. That is recorded as an installation risk. Addressing may use a unicast
-write on the shared bus when every head on the bus has a verified unique address and the
-target address is silent. A head at an unknown or duplicated address is still commissioned
-alone.
+Startup bytes can disrupt a peer's exchange. The bench owner explicitly
+requested the two-head address change recorded above. That session used
+the isolated grant on a shared bus. For commissioning, follow the
+[operator guide](../operator-cli.md) and physically isolate the selected head.
+Silence at a candidate address alone cannot establish isolation.
 
 ## Physical rows
 
 M1, M2 and S4 have multi-head SEN0592 results, and M3 has one run with an uncontrolled scene.
-S2 is partial. M4, S1 and S3 are **Blocked and untested**. The multidrop rows have no SEN0591
+S2 is partial. M4, S1 and S3 were not run. The multidrop rows have no SEN0591
 observation. S1–S4 concern SEN0592 only. The
 [scope decision](#scope-decision-14-december-2026) leaves S1 and
 S2 optional and plans no M4, S3 or four-head runs.
@@ -383,9 +346,9 @@ S2 optional and plans no M4, S3 or four-head runs.
 | M3 | **One run, scene not controlled; no cross-talk interval established.** On 15 December ([15 December record](#15-december-2026--three-heads-m2-m3-and-faster-recovery)) heads A and B sat about 2 cm apart, facing a wall at about 66 cm, and head C lay face down. Head B read 661–662 mm alone and 658–662 mm in every sequence. Head A read 651–655 mm alone and 658–662 mm in part of the sequences in which head C ranged just before it: 32 of 60 reads at 0 ms, 22 of 60 at 150 ms, 1 of 60 at 300 ms and 5 of 30 at 1000 ms. It never did so after head B. The bench owner was at the fixture and head C's readings moved, so the shift is not attributed. Four heads are not planned. |
 | M4 | Four heads, baseline, measured target geometry and emitter placements varied independently of schedule. No placement result. |
 | S1 | No calibrated flat-target positions or reference uncertainty across 30–5000 mm. Compare processed and real-time distributions separately. Report signed error in mm against the measured reference. On 15 December ([15 December record](#15-december-2026--three-heads-m2-m3-and-faster-recovery)) two heads read within about 1 cm of a wall the bench owner estimated at 66 cm, without a tape reference. DFRobot gives `1 + S × 0.3%` cm without defining S. State any interpretation and keep reference uncertainty separate. [Source limits](../reference/hardware.md#measurement-limits) |
-| S2 | **Control passed, no-target untested.** On 15 December a head lying face down on the table read 29–70 mm with no status word, so a blocked face is not reported as no target. The in-range control passed on 14 December (above). The afternoon retry read 32 mm at level 1 while, as the bench owner later reported, an object faced the sensor (distance not recorded). Still missing is a no-target capture with no object inside 0.5 m. Its range write needs the head alone on the bus, so the other heads must be disconnected first. Keep all three raw words and console qualities for `0x0100`, `0x0101` and `0x010A`. Restore and verify `0x021F` by addressed read. |
+| S2 | **Control passed, no-target untested.** On 15 December a head lying face down on the table read 29–70 mm without a status word. That setup did not test an empty field. The in-range control passed on 14 December (above). The afternoon retry read 32 mm at level 1 while, as the bench owner later reported, an object faced the sensor (distance not recorded). Still missing is a no-target capture with no object inside 0.5 m. Its range write needs the head alone on the bus, so the other heads must be disconnected first. Keep all three raw words and console qualities for `0x0100`, `0x0101` and `0x010A`. Restore and verify `0x021F` by addressed read. |
 | S3 | No analyser or known sample rate. Correlate TX start, drain, DE release, first and last reply bytes, frame end and owner deadline at the actual baud. |
-| S4 | **No recurrence with the object removed; supply unmeasured.** The afternoon's 32–33 mm in 5 of 5 cycles came while an object faced the sensor, as the bench owner reported. In the evening ([record](#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions)) the owner removed the object and five cycles were run on two heads. Each head got 60 real-time and 60 processed reads per cycle. No head-cycle stayed on one word over its first 60 real-time reads or read a short distance, and none of the 1650 replies was a status word. Head B was read from 55 s after switch-on. Nobody inspected the face, measured the supply at the heads or recorded the scene. |
+| S4 | **No recurrence with the object removed; supply unmeasured.** The afternoon's 32–33 mm in 5 of 5 cycles came while an object faced the sensor, as the bench owner reported. In the evening ([record](#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions)) the owner removed the object and five cycles were run on two heads. Each head got 60 real-time, 60 processed, 20 echo, 5 temperature and 20 more real-time reads per cycle. No head-cycle stayed on one word over its first 60 real-time reads or read a short distance, and none of the 1650 replies was a status word. Head B was read from 55 s after switch-on. Nobody inspected the face, measured the supply at the heads or recorded the scene. |
 
 ## What the isolated archive shows
 

@@ -10,7 +10,14 @@ Identify the SKU before connecting power. A 24 V supply is within the SEN0592 ra
 
 DFRobot lists operating current ≤10 mA and a power-on delay ≤1000 ms for both sensors. Its SKU sheets give no peak current during an acoustic burst. Both enclosures are rated IP67. DFRobot specifies −25 to +65 °C and 65–80% RH for operation, and −30 to +80 °C and 65–90% RH for storage. [SEN0591 product](https://www.dfrobot.com/product-2728.html) · [SEN0592 product](https://www.dfrobot.com/product-2729.html)
 
-One SEN0592 on a switched 12 V supply (bench, 14 December 2026) put bytes on the RS485 pair at every switch-on in six captures. A single `0x00` byte came first, possibly a line transient. About 554 ms after switch-on followed an unsolicited 14-byte ASCII string, `V1.0.13_A21_R4`, received at the configured 115200 baud. One more byte followed each switch-off. With two SEN0592 on one switched rail, only one string arrived per switch-on. The example board adapter reported a UART receive error with both single bytes in the bench application, and two receive paths timed them differently. A raw-frame tool delivered the `0x00` at about 18 ms and timed the switch-off byte once, at 1.57 s. The adapter found the `0x00` buffered 2 ms after switch-on and the switch-off byte at 225–250 ms. Their wire times need an analyser. The unit answered an address read transmitted about 123–126 ms after switch-on, before the string. On a shared bus these bytes can overlap another head's exchange. The example owner discarded them before its next request, except once when the switch-off byte arrived inside an exchange and ended it with `IO`. One head answered a request sent 2 ms after its supply was switched off. So an application that switches sensor power must handle the power-on interval itself, because the owner sees an outage only through a failed request. The SEN0591 has not been observed. [Bench record](../prompts/bench-shared-bus.md#afternoon-switched-12-v-supply-s4-s2-retry-and-address-2) · [Two heads](../prompts/bench-shared-bus.md#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions)
+In six captures of one SEN0592 on a switched 12 V supply (14 December 2026),
+the receiver delivered a single `0x00` after each switch-on, possibly a line
+transient. About 554 ms after switch-on the raw tool reported an unsolicited
+14-byte ASCII string, `V1.0.13_A21_R4`, at 115200 baud. One more byte followed
+each switch-off. With two SEN0592 units on one switched rail, only one string
+arrived per switch-on.
+
+The example board adapter reported a UART receive error with both single bytes in the bench application, and two receive paths timed them differently. A raw-frame tool delivered the `0x00` at about 18 ms and timed the switch-off byte once, at 1.57 s. The adapter found the `0x00` buffered 2 ms after switch-on and the switch-off byte at 225–250 ms. Their wire times need an analyser. The unit answered an address read transmitted about 123–126 ms after switch-on, before the string. On a shared bus these bytes can overlap another head's exchange. The example owner discarded them before its next request, except once when the switch-off byte arrived inside an exchange and ended it with `IO`. One head answered a request sent 2 ms after its supply was switched off. The application must track any supply changes it controls and allow for startup. A successful response alone cannot establish uninterrupted power. The SEN0591 has not been observed. [Bench record](../prompts/bench-shared-bus.md#afternoon-switched-12-v-supply-s4-s2-retry-and-address-2) · [Two heads](../prompts/bench-shared-bus.md#evening-two-heads-on-one-bus-m1-and-whole-rail-interruptions)
 
 ## Measurement limits
 
@@ -35,7 +42,7 @@ Connect the data pair to an RS485 transceiver between the sensor and the MCU UAR
 
 DFRobot's product photos show four individually terminated leads on the SEN0591 and an inline cable coupling before the four leads on the SEN0592. Use the wire colours above at the host end. DFRobot's documents give no connector series or cable length. [SEN0591 cable](originals/dfrobot/SEN0591_cable.jpg) · [SEN0592 cable](originals/dfrobot/SEN0592_cable.jpg)
 
-On a non-isolated multidrop bus, provide a common reference, terminate the two physical ends of the trunk, and apply bias at one location if the network needs it. The sensor manuals leave internal termination and bias unspecified. Both Arduino examples use a DFR0259 shield and set the serial monitor to 115200 baud. [Modbus Serial Line V1.02, §§3.3.2 and 3.4](originals/modbus/Modbus_over_serial_line_V1_02.pdf#page=22) · [Shield switches and sample behavior](protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
+On a non-isolated multidrop bus, provide a common reference, terminate the two physical ends of the trunk, and apply bias at one location if the network needs it. The sensor manuals leave internal termination and bias unspecified. Both DFRobot Arduino sketches use a DFR0259 shield and set the serial monitor to 115200 baud. [Modbus Serial Line V1.02, §§3.3.2 and 3.4](originals/modbus/Modbus_over_serial_line_V1_02.pdf#page=22) · [Shield switches and sample behavior](protocol/Modbus_RTU_notes.md#receiving-a-reply-on-a-shared-bus)
 
 The [shared-bus bench record](../prompts/bench-shared-bus.md) covers up
 to three SEN0592 heads on one bus and one switched 12 V supply (14 and 15
@@ -72,8 +79,9 @@ a bench unit returned only the first requested word. [Factory settings and units
 
 Use the checked-in SEN0592 console replay to rehearse the first read without a
 serial port. It returns 751 mm from the scripted dispatcher response. One
-SEN0592 has completed readback and isolated commissioning on the bench. The
-SEN0591 run and multidrop observations remain physical work. [Offline replay](../../README.md#first-sensor-read) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Multidrop campaign](../prompts/bench-shared-bus.md#physical-rows)
+SEN0592 has completed readback and isolated commissioning on the bench.
+The two- and three-head trials used SEN0592 units only. The SEN0591 still
+needs its own run. [Offline replay](../../README.md#first-sensor-read) · [SEN0591 bench plan](../prompts/followup/F2-sen0591-bench-parity.md) · [Multidrop campaign](../prompts/bench-shared-bus.md#physical-rows)
 
 ## Mechanical dimensions and panel openings
 
