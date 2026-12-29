@@ -172,6 +172,19 @@ The initial FieldCore build mixed Python 3.13 with a Python 3.11 LittleFS extens
 
 **Handoff.** Updated the [changelog](../../CHANGELOG.md), appended the [audit disposition](../functional-audit-2026-12-25.md#f4-disposition) and synchronized the [index](README.md). `python scripts/check_docs.py` passed. The lead pushed the verified software in [`fce7fb6`](https://github.com/janhavelka/SEN059x/commit/fce7fb6ae7317ea2d8bd6636dabcb6f202e564ea) and confirmed the same revision on `origin/main`. [CI run 52567368255](https://github.com/janhavelka/SEN059x/actions/runs/52567368255) covers that commit. No F4 software cases remain open. No board was flashed or physically tested. The F2 bench status is unchanged.
 
+#### Independent F4 audit
+
+On 29 December 2026 three parallel reviewers checked scope and callers, owner behavior and edge cases, and tests and simplicity. We compared `e197f52` with `fce7fb6` and rechecked the integrated fix. The concurrent instructions and prompt archive changes landed separately in `88ec193`. On each SKU, isolated Release replays against `e197f52` failed three expiry cases (A), five deadline cases (B) and two split echoes (C). Seven controls passed per SKU. All 17 passed per SKU on both `fce7fb6` and [`072b76f`](https://github.com/janhavelka/SEN059x/commit/072b76f0b55c4ab0c11be66d37be879e14e47ce1).
+
+- **B, low.** When the port required its own closure signal and withheld it, [Exchange.cpp](../../examples/common/Exchange.cpp) returned 53,140 µs for 1,000 consecutive polls. A simulated clock following those wakes never reached the 62,740 µs timeout. The listener now uses the normal bounded poll after that first check. A read spanning the boundary still gets an immediate recheck.
+- **B and C, low, test coverage.** [test_exchange.cpp](../../test/native/test_exchange.cpp) now follows wakes after late RX and while the receiver stays busy. It distinguishes an empty poll 1,500 µs after a prefix from one at exactly 1,750 µs. The tests rejected the previous owner and four temporary mutations that stalled or overshot a wake or closed a prefix too early or too late. All three reviewers rechecked the correction.
+
+**Host simulation at `072b76f`.** Reran the [F4 acceptance commands](https://github.com/janhavelka/SEN059x/blob/fce7fb6ae7317ea2d8bd6636dabcb6f202e564ea/docs/prompts/followup/F4-write-verification-and-vendor-settlement.md#acceptance) with the tool versions above and fresh build directory `.pio/f4-audit`. Passed 7/7 focused and 35/35 full Release tests, 1,758 campaign cases in 534 transcripts, 86 Python tests, probe self-test, 30/30 snapshots, version, documentation, formatting and whitespace checks.
+
+**ESP32-S3 builds at `072b76f`.** Both Arduino profiles above and the native ESP-IDF 5.5.5 console (`C:\esp\build\sen059x-f4-audit-cli`) linked with default pins. The initial FieldCore package check mixed Python 3.11 with the managed Python 3.13 environment and triggered its recreation. The successful run used a separate `PLATFORMIO_CORE_DIR` for each profile. The restored managed Core 6.1.19 passed `pip check`, project configuration and all 30 archive checks. No devices were accessed.
+
+Confirmed `072b76f` on `origin/main`. All 11 jobs passed in [CI run 52569902095](https://github.com/janhavelka/SEN059x/actions/runs/52569902095). F4 remains Complete.
+
 ## Follow-ups
 
 Each active follow-up has one row here. Set its status when work starts or stops. Record software checks separately from physical observations. [F2 — SEN0591 bench parity](followup/F2-sen0591-bench-parity.md)
@@ -184,7 +197,7 @@ Each active follow-up has one row here. Set its status when work starts or stops
 
 F2 depends on `bench-remediation`, whose CI run on `9effb6c` passed. [CI run 48819425999](https://github.com/janhavelka/SEN059x/actions/runs/48819425999)
 
-F4 closes the three confirmed issues in the [functional audit](../functional-audit-2026-12-25.md#f4-disposition) of the shared example bus owner. [Software evidence](#software-evidence)
+F4 closes the three confirmed issues in the [functional audit](../functional-audit-2026-12-25.md#f4-disposition) of the shared example bus owner. The [independent F4 audit](#independent-f4-audit) also covers wake scheduling when the receiver stays busy.
 
 ## Open items
 

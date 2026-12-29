@@ -28,6 +28,6 @@ A new follow-up uses the next free `F<n>` file name, the same six sections and a
 
 ## History
 
-[F4 — Write verification and vendor settlement](https://github.com/janhavelka/SEN059x/blob/fce7fb6ae7317ea2d8bd6636dabcb6f202e564ea/docs/prompts/followup/F4-write-verification-and-vendor-settlement.md) closed at `fce7fb6`. The [software evidence](PROGRESS.md#software-evidence) covers both models.
+[F4 — Write verification and vendor settlement](https://github.com/janhavelka/SEN059x/blob/fce7fb6ae7317ea2d8bd6636dabcb6f202e564ea/docs/prompts/followup/F4-write-verification-and-vendor-settlement.md) closed at `fce7fb6`. The [independent F4 audit](PROGRESS.md#independent-f4-audit) verified both models and corrected busy-receiver polling in `072b76f`.
 
 The completed 32-stage promptset with its 11 audit checkpoints, its sequence and full evidence ledger, and F1 are archived in git at [`9effb6c`](https://github.com/janhavelka/SEN059x/tree/9effb6c4315634e3c8ba804d8c26888727befb9a/docs/prompts). Read a file locally with `git show 9effb6c:docs/prompts/<file>`. F3 closed on 15 December 2026 and is archived at [`3955201`](https://github.com/janhavelka/SEN059x/tree/3955201ff6a51e2bba9b78520546e1e291072500/docs/prompts/followup); its record [`bench-shared-bus`](bench-shared-bus.md) stays here. The [status ledger](PROGRESS.md) summarizes their results.
