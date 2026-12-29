@@ -12,6 +12,7 @@ Release notes follow [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 - Both example consoles now skip expired quarantine entries when verifying an addressed write, including after a baud change. Live entries still require an attribution marker.
 - An isolated vendor send now times out if the full quiet interval after the listen window and last received byte cannot finish before the deadline. A delayed poll can still confirm an interval that finished in time.
+- If the UART still reports a busy receiver after that interval, the vendor listener now schedules a later poll instead of repeatedly requesting immediate service.
 - The vendor responder diagnostic no longer joins fragments across a frame boundary observed by foreground polling.
 
 ## [1.0.0] - 2026-12-15

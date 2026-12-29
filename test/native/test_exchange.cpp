@@ -356,25 +356,54 @@ void sendVendor(Fixture& f, std::uint64_t deadline) {
   f.drain(f.port.time + FAST.drain);
 }
 
-void checkVendorDeadline(DeviceModel model, std::uint64_t start, std::uint64_t deadline,
-                         std::uint64_t completion, Err expected) {
-  Fixture f(FAST, 16, model);
-  f.port.time = start;
-  sendVendor(f, deadline);
-  // Follow returned wakes through the window and closure, even near the clock limit.
-  auto wake = f.poll(f.port.time);
-  if (start == UINT64_MAX - 30000) {
-    CHECK(f.port.time < wake && wake <= deadline);
-    wake = f.poll(start + 695 + 1750);
-    CHECK(!f.exchange.done());  // The listen window cannot have elapsed.
-  }
+// Every empty poll must advance the clock or finish, even if the port cannot certify silence.
+void followVendorWakes(Fixture& f, std::uint64_t wake, std::uint64_t completion, Err expected) {
   while (!f.exchange.done()) {
-    CHECK(f.port.time < wake && wake <= deadline);
+    CHECK(f.port.time < wake && wake <= f.request.deadlineUs);
     wake = f.poll(wake);
   }
   const auto& r = f.exchange.result();
-  CHECK(wake == UINT64_MAX && r.txDrained && r.txDrainedUs == start + 695);
+  CHECK(wake == UINT64_MAX && r.txDrained);
+  CHECK(r.txDrainedUs == f.port.directions.front().first + 695);
   CHECK(r.status.code == expected && r.completedUs == completion);
+}
+
+void checkVendorWakes(DeviceModel model) {
+  struct Case {
+    unsigned deadline, lastByte, completion;
+    Err expected;
+  };
+  const Case cases[] = {
+      {53139, 0, 53139, Err::TIMEOUT},      // No RX, deadline before the gap ends.
+      {53140, 0, 53140, Err::TIMEOUT},      // Equality fails.
+      {53141, 0, 53140, Err::OK},           // One microsecond to spare.
+      {60000, 59500, 60000, Err::TIMEOUT},  // Late RX leaves only 500 us.
+      {62740, 60989, 62739, Err::OK},       // Last delivery that fits.
+      {62740, 60990, 62740, Err::TIMEOUT},  // Equality after RX.
+  };
+  for (const auto& test : cases) {
+    Fixture f(FAST, 16, model);
+    sendVendor(f, test.deadline);
+    if (test.lastByte) {
+      // Skip earlier polls, then check the immediate wake to drain any buffered bytes.
+      CHECK(f.deliver(test.lastByte, {{1}}) == test.lastByte);
+    }
+    followVendorWakes(f, f.poll(f.port.time), test.completion, test.expected);
+  }
+
+  Fixture busy(FAST, 16, model);
+  busy.port.allowForegroundClosure = false;
+  sendVendor(busy, 62740);
+  followVendorWakes(busy, busy.poll(busy.port.time), 62740, Err::TIMEOUT);
+
+  Fixture limit(FAST, 16, model);
+  limit.port.time = UINT64_MAX - 30000;
+  sendVendor(limit, UINT64_MAX - 1);
+  auto wake = limit.poll(limit.port.time);
+  CHECK(limit.port.time < wake && wake <= limit.request.deadlineUs);
+  wake = limit.poll(limit.port.time + 1750);
+  CHECK(!limit.exchange.done());  // The listen window cannot have elapsed.
+  followVendorWakes(limit, wake, UINT64_MAX - 1, Err::TIMEOUT);
 }
 
 void checkVendorPoll(DeviceModel model) {
@@ -428,6 +457,8 @@ void checkVendorResponder(DeviceModel model) {
   // Time between buffered batches alone cannot prove a gap. An empty poll after t3.5 can.
   const Split cases[] = {
       {14250, true, false, false, false},   // Contiguous batches.
+      {15750, true, false, false, false},   // Last empty poll at +1,500 us after the prefix.
+      {16000, true, false, false, true},    // Empty poll at exactly +1,750 us.
       {18000, false, false, false, false},  // Delayed foreground service.
       {18000, false, true, true, true},     // Wire boundary alone suffices.
       {18000, true, true, true, true},      // Both frames closed by the port.
@@ -811,10 +842,7 @@ int main() {
   checkPollAcrossClosure();
   checkPreSendDiscard();
   for (auto model : {DeviceModel::SEN0591, DeviceModel::SEN0592}) {
-    checkVendorDeadline(model, 0, 53139, 53139, Err::TIMEOUT);
-    checkVendorDeadline(model, 0, 53140, 53140, Err::TIMEOUT);
-    checkVendorDeadline(model, 0, 53141, 53140, Err::OK);
-    checkVendorDeadline(model, UINT64_MAX - 30000, UINT64_MAX - 1, UINT64_MAX - 1, Err::TIMEOUT);
+    checkVendorWakes(model);
     checkVendorPoll(model);
     checkVendorResponder(model);
     checkBusyReceiver(model, false);

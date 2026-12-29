@@ -215,6 +215,10 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
       finish(DEADLINE, now);
     } else if (batch.total || batch.copied) {
       return now;
+    } else if (readStart < settlement) {
+      // Recheck immediately if this read crossed the boundary. Once a poll starts
+      // there, a port still withholding closure needs only the normal polling cadence.
+      return std::clamp(settlement, now, nextWake(now));
     }
     return nextWake(now);
   }
@@ -297,9 +301,6 @@ std::uint64_t Exchange::nextWake(std::uint64_t now) const {
     return now;
   }
   std::uint64_t delay = std::min<std::uint64_t>(interCharacterUs_, deadline - now);
-  if (phase_ == Phase::SettleVendor) {
-    return std::clamp(vendorSettlementUs(), now, now + delay);
-  }
   if (phase_ == Phase::Receive && result_.rxTotal && !ignoredFrame_) {
     const auto elapsed = now - result_.lastDeliveryUs;
     if (elapsed >= closureUs_) {
