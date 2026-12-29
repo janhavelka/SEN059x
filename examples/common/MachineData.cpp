@@ -210,11 +210,6 @@ const char* ownerPhase(OwnerPhase phase) {
 }
 }  // namespace
 
-void HumanConsole::sampleData(MeasurementKind kind, const SampleSnapshot& history,
-                              const TargetSelection& target) {
-  observation(json_, kind, history.raw, history.bindingGeneration, target);
-}
-
 void HumanConsole::previewData(const ConfigurationOperation& plan) {
   const auto target = owner_.localTarget(0);
   modelField(json_, target);
@@ -366,7 +361,7 @@ void HumanConsole::jobData(const Job& job, bool terminal) {
       const bool hasReading = result.measurement.quality != MeasurementQuality::Unobserved;
       json_.key("sample");
       if (hasReading) {
-        sampleData(kind, history, job.target);
+        observation(json_, kind, history.raw, history.bindingGeneration, job.target);
       } else {
         json_.null();
       }
@@ -395,7 +390,7 @@ void HumanConsole::cacheData(std::string_view cmd, std::string_view arg) {
       }
       const auto history = owner_.snapshot(0, entry.kind, now, EXAMPLE_SAMPLE_MAX_AGE_MS);
       json_.key(arg.empty() ? entry.name : "sample");
-      sampleData(entry.kind, history, target);
+      observation(json_, entry.kind, history.raw, history.bindingGeneration, target);
       if (!arg.empty() && history.usable.sampleGeneration &&
           history.raw.sampleGeneration != history.usable.sampleGeneration) {
         json_.key("previousSample");

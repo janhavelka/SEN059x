@@ -71,7 +71,6 @@ class HumanConsole {
   void targetData(const TargetSelection& target);
   void jsonStatus(Status status);
   void cacheData(std::string_view cmd, std::string_view arg = {});
-  void sampleData(MeasurementKind kind, const SampleSnapshot& snapshot, const TargetSelection& at);
   void previewData(const ConfigurationOperation& plan);
   void dispatch(const char* const* words, std::size_t count);
   void help();

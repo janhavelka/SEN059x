@@ -24,16 +24,14 @@ struct OwnerCounters {
 
 // Owner policy after a transmitted request ends without an attributable reply. A Modbus RTU
 // master aborts the transaction when its response time-out, sized for the slowest slave,
-// expires (Serial Line V1.02, section 2.4.1). A timeout here has already waited out the
-// documented device maximum after the drain, so the wire stays reserved only for
-// FieldCore-node's 20 ms inter-request gap plus the retired reply's serialization and one RTU
-// closure. An exchange that ended earlier also keeps the rest of the device maximum.
+// expires (Serial Line V1.02, section 2.4.1). Allow both FieldCore-node's 20 ms inter-request
+// gap and any remaining device time after TX drain, then add reply serialization and one
+// RTU closure. Device time uses published measurement maxima and owner estimates for
+// configuration access.
 inline constexpr std::uint32_t RETIRED_GUARD_US = 20000;
 
-// Owner policy: a reply later than this after its request's wire settled is treated as
-// impossible. It bounds how long an endpoint stays quarantined after its last failure.
-// The guard already covers the documented device maximum, so this is margin for a device
-// that answers later than documented.
+// The owner assumes no reply can arrive this long after the wire settles.
+// This bounds quarantine for devices that answer later than the allowance above.
 inline constexpr std::uint64_t LATE_REPLY_HORIZON_US = 1000000;
 
 // An endpoint whose last transmitted request ended without an attributable reply. Bit
@@ -195,7 +193,7 @@ class Scheduler {
   // wire is settled, active, or still waiting for a failed hardware drain.
   std::optional<std::uint64_t> guardUntilUs() const;
   // Endpoints that need an attribution marker before their next request. An entry expires
-  // LATE_REPLY_HORIZON_US after its last failure. While every entry is live, a newly retired
+  // LATE_REPLY_HORIZON_US after its last settlement. While every entry is live, a newly retired
   // wire stays reserved until one expires, so no unresolved endpoint is ever evicted. When
   // no marker shape differs from the replies still at risk, requests to that endpoint end
   // unresolved without TX until the entry expires.
@@ -216,11 +214,11 @@ class Scheduler {
   // During the late-reply guard, a complete, independently sourced and framed reply under the
   // sole old FC03 or FC06 context settles a fully transmitted request without publishing, and
   // other bytes are discarded. The guard ends RETIRED_GUARD_US after the terminal, or at the
-  // end of the documented device maximum after the drain if that is later (cancel, reset or a
+  // end of the device allowance after the drain if that is later (cancel, reset or a
   // short deadline), plus the reply serialization and one RTU closure. A drain observed only
-  // after the terminal restarts the full device maximum from it. After the guard, the wire
-  // settles on one closure of silence with an empty FIFO and
-  // the retired endpoint stays quarantined until an attribution marker is answered.
+  // after the terminal starts both intervals at drain. After the guard, settlement requires
+  // one closure of silence and an empty FIFO. A quarantine ends on an attribution marker
+  // reply, confirmed isolation or expiry.
   // service() performs the same step. Returns true once settled.
   bool recover();
   // Immediate recovery for partial TX, lost/fragmented replies or failed hardware drain.
@@ -291,7 +289,6 @@ class Scheduler {
   void retire(const ExchangeResult& wire, bool marker,
               std::optional<Endpoint> responder = std::nullopt);
   bool settle(bool quarantine);
-  bool settleRetired();
   std::uint64_t retiredWake() const;
   bool live(const std::optional<QuarantinedEndpoint>& entry) const;
   void unquarantine(Endpoint at);

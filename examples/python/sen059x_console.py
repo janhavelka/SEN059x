@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Schema-1 client for the SEN059x example firmware console (Python 3.9+).
 
-A --port connection opens with DTR and RTS held low, so the board keeps its running
-firmware, boot ID and model selection. Use the board's reset button for a deliberate restart.
+The client sets DTR and RTS low before opening the console port to avoid resetting the
+board. Reset behavior depends on the board and USB driver.
 """
 
 import argparse
@@ -446,8 +446,8 @@ class Console:
 def open_console_port(serial_module, port, baud):
     """Open a board console with DTR and RTS low and return the open pyserial port.
 
-    Pyserial asserts both lines when a port opens. On an ESP32-S3 native USB-Serial-JTAG
-    console that resets the board, so set them low on the closed port and open it once.
+    Pyserial's default line states can reset an ESP32-S3 on its native USB-Serial-JTAG
+    console, so set both lines low on the closed port and open it once.
     The returned port closes on leaving a ``with`` block.
     """
     console_port = serial_module.Serial()
@@ -584,7 +584,7 @@ def run(stream, args, replay=False):
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
     source = parser.add_mutually_exclusive_group(required=True)
-    source.add_argument("--port", help="example board console port, opened without a DTR/RTS reset")
+    source.add_argument("--port", help="example board console port")
     source.add_argument("--replay", help="recorded console smoke fixture")
     action = parser.add_mutually_exclusive_group()
     action.add_argument("--command", action="append", help="send a command (repeat in order)")

@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Run one explicitly selected case on an identified sensor via its board console.
 
-The console port opens with DTR and RTS held low, so the board keeps its running firmware,
-boot ID and model selection. Use the board's reset button for a deliberate restart.
+The client sets DTR and RTS low before opening the console port to avoid resetting the
+board. Reset behavior depends on the board and USB driver.
 """
 
 import argparse
@@ -170,8 +170,7 @@ def run(client, args, journal):
 
 def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--port", required=True,
-                        help="example board console at 115200 baud, opened without a DTR/RTS reset")
+    parser.add_argument("--port", required=True, help="example board console at 115200 baud")
     parser.add_argument("--fixture", required=True, help="physical unit and fixture identifier")
     parser.add_argument("--model", required=True, choices=("SEN0591", "SEN0592"))
     parser.add_argument("--address", required=True, type=int)

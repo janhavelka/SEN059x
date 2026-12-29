@@ -31,7 +31,6 @@ struct Port : SchedulerPort {
   Status configureStatus;
   bool isolationVerified = false;
   unsigned reads = 0;
-  unsigned idleChecks = 0;
   std::vector<std::vector<std::uint8_t>> writes;
   std::vector<std::uint8_t> pending;
   AckOrigin origin{};
@@ -73,8 +72,10 @@ struct Port : SchedulerPort {
   }
   RxBatch read(std::uint8_t* dst, std::size_t capacity) override {
     CHECK(!transmitting);
-    // Zero-capacity reads are the owner's idle checks and discards; count them apart.
-    ++(capacity ? reads : idleChecks);
+    // Exclude the owner's zero-capacity idle checks and discards.
+    if (capacity != 0) {
+      ++reads;
+    }
     RxBatch batch;
     batch.total = pending.size();
     batch.copied = std::min(capacity, batch.total);

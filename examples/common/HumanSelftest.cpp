@@ -64,6 +64,7 @@ bool replay(DeviceModel model, const WriteVector& vector) {
 
 void HumanConsole::selftest() {
   info("Offline frame vectors (SEN0591 and SEN0592)");
+  constexpr auto total = std::size(READS) + std::size(WRITES);
   unsigned passed = 0;
   const auto report = [this, &passed](const auto& vector) {
     const bool shortRange = replay(DeviceModel::SEN0591, vector);
@@ -71,9 +72,8 @@ void HumanConsole::selftest() {
     if (shortRange && longRange) {
       ++passed;
       info(vector.name);
-    } else {
-      if (!machine_)
-        error(vector.name);
+    } else if (!machine_) {
+      error(vector.name);
     }
   };
   for (const auto& vector : READS) {
@@ -84,15 +84,15 @@ void HumanConsole::selftest() {
   }
   if (machine_) {
     json_.integer("passed", passed);
-    json_.integer("total", std::size(READS) + std::size(WRITES));
-    if (passed != std::size(READS) + std::size(WRITES))
+    json_.integer("total", total);
+    if (passed != total)
       statusError({Err::FRAME_ERROR, 0, "Offline frame vector failed"});
     return;
   }
-  append(passed == std::size(READS) + std::size(WRITES) ? "[I] Passed " : "[E] Passed ");
+  append(passed == total ? "[I] Passed " : "[E] Passed ");
   number(passed);
   append("/");
-  number(std::size(READS) + std::size(WRITES));
+  number(total);
   append(" offline frame vectors\n");
 }
 

@@ -842,8 +842,7 @@ void Scheduler::retire(const ExchangeResult& wire, bool marker, std::optional<En
   guardSpanUs_ = std::max<std::uint64_t>(allowance, RETIRED_GUARD_US) + tail;
   guardUntil_.reset();
   if (!needsDrain_) {
-    // A timeout already waited out the device allowance after the drain, so only the gap
-    // remains. An earlier end (cancel, reset, short deadline) also covers the rest of it.
+    // Cancellation, reset or a short deadline can leave some device time outstanding.
     const auto deviceEnd = saturatingAdd(wire.txDrainedUs, allowance);
     const auto gapEnd = saturatingAdd(wire.completedUs, RETIRED_GUARD_US);
     guardUntil_ = saturatingAdd(std::max(deviceEnd, gapEnd), tail);
@@ -1045,7 +1044,7 @@ std::uint64_t Scheduler::service() {
     }
   }
   if (!settled() && !active_) {
-    settleRetired();
+    recover();
   }
   if (settled()) {
     const auto next = nextOperation();
@@ -1138,10 +1137,6 @@ std::uint64_t Scheduler::service() {
 }
 
 bool Scheduler::recover() {
-  return settleRetired();
-}
-
-bool Scheduler::settleRetired() {
   if (!exchange_ || active_) {
     return settled();
   }

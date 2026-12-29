@@ -118,7 +118,8 @@ class ConsoleTests(unittest.TestCase):
         self.assertEqual(report["results"][2]["data"], DONE["data"])
         human = subprocess.check_output(argv, timeout=5).decode()
         for value in ("console-smoke", "dispatcher-replay", "bench_A", "abc123", "test-board",
-                      "0.0.0-dev.0", "detail=0", "elapsedMs=10", '"value": 751', '"fresh": true'):
+                      ATTACH["data"]["libraryVersion"], "detail=0", "elapsedMs=10",
+                      '"value": 751', '"fresh": true'):
             self.assertIn(value, human)
 
     def test_explicit_serial_port_runs_same_dispatcher_exchange(self):

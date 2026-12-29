@@ -188,6 +188,11 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
   }
   result_.overflow |= batch.overflow;
   result_.uartStatus = batch.uartStatus;
+  // A newly observed frame start also proves a gap in an unfinished candidate.
+  if ((offset && batch.wireFrameStarted) ||
+      (batch.wireGapUs && *batch.wireGapUs > interCharacterUs_)) {
+    result_.wireGapError = true;
+  }
   const bool quietAfterDelivery = !batch.total && !batch.copied &&
                                   (batch.allowForegroundClosure || batch.wireFrameClosed) &&
                                   readStart - result_.lastDeliveryUs >= closureUs_;
@@ -196,10 +201,6 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
     // the reply window and wait for a full quiet interval after the most recent delivery.
     if (result_.rxTotal && (result_.wireFrameClosed || quietAfterDelivery)) {
       vendorPrefixClosed_ = true;
-    }
-    if ((offset && batch.wireFrameStarted) ||
-        (batch.wireGapUs && *batch.wireGapUs > interCharacterUs_)) {
-      result_.wireGapError = true;
     }
     const auto settlement = vendorSettlementUs();
     if (!batch.uartStatus || batch.overflow) {
@@ -221,11 +222,6 @@ std::uint64_t Exchange::receive(std::uint64_t readStart) {
       return std::clamp(settlement, now, nextWake(now));
     }
     return nextWake(now);
-  }
-  // A newly observed frame start also proves a gap in an unfinished candidate.
-  if ((offset && batch.wireFrameStarted) ||
-      (batch.wireGapUs && *batch.wireGapUs > interCharacterUs_)) {
-    result_.wireGapError = true;
   }
   if (!batch.uartStatus || result_.overflow || result_.wireGapError) {
     // Transport errors remain visible on the exchange. Only charge the binding for damage

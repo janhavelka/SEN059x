@@ -111,8 +111,8 @@ class Exchange {
   // absolute deadline, including an explicit device allowance for a block diagnostic or setting
   // access. Bind the health record and optional measurement cache to the selected SKU/endpoint and
   // keep them exclusive through done(). A vendor FC06 listens after local drain for
-  // VENDOR_REPLY_ALLOWANCE_US plus one 8-byte reply time, then settles after t3.5 of silence.
-  // Budget that window and closure in its deadline. Its incidental RX is retained on the result.
+  // VENDOR_REPLY_ALLOWANCE_US plus one 8-byte reply time. A full t3.5 after the window or last
+  // delivery, whichever is later, must end before the deadline. The result retains incidental RX.
   // Service an admitted exchange through completion before destroying it. The caller settles late
   // traffic before reuse and recovers a failed drain.
   Status begin(ExchangeRequest request, DeviceHealth& health, MeasurementCache* cache = nullptr);
